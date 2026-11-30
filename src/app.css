@@ -1,0 +1,59 @@
+/* 찹쌀떡 친구들 움직임 (앱이 읽어서 WPF 애니메이션으로 바꿈) */
+.bob{animation:bob 2.6s ease-in-out infinite;transform-box:view-box;transform-origin:80px 150px}
+.blink{animation:blink 4.4s infinite;transform-box:fill-box;transform-origin:center}
+.look{animation:look 3.2s ease-in-out infinite}
+.sway{animation:sway 2.4s ease-in-out infinite;transform-box:view-box;transform-origin:80px 150px}
+.wave{animation:wave 1.1s ease-in-out infinite;transform-box:view-box}
+.hop{animation:hop 1.2s ease-in-out infinite;transform-box:view-box}
+.cheer{animation:cheer .6s ease-in-out infinite alternate;transform-box:view-box}
+.giggle{animation:giggle .35s ease-in-out infinite alternate;transform-box:view-box;transform-origin:80px 150px}
+.clapL{animation:clapL .5s ease-in-out infinite alternate;transform-box:view-box}
+.clapR{animation:clapR .5s ease-in-out infinite alternate;transform-box:view-box}
+.bowdown{animation:bowdown 2.4s ease-in-out infinite;transform-box:view-box;transform-origin:80px 150px}
+.stretch{animation:stretch 2.2s ease-in-out infinite;transform-box:view-box;transform-origin:80px 150px}
+.breathe{animation:breathe 3.6s ease-in-out infinite;transform-box:view-box;transform-origin:80px 150px}
+.floatup{animation:floatup 1.8s ease-out infinite;transform-box:view-box}
+.zz{animation:zz 2.6s ease-in-out infinite;transform-box:view-box}
+.zz2{animation-delay:-1.3s}
+.spark{animation:spark 1.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.tw{animation:spark 1.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.scratch{animation:scratch .4s ease-in-out infinite alternate;transform-box:view-box}
+.drip{animation:drip 2s ease-in infinite;transform-box:view-box}
+.vsign{animation:vsign 1.6s ease-in-out infinite;transform-box:view-box}
+.tail{animation:tail 1.8s ease-in-out infinite;transform-box:view-box}
+.wag{animation:tail .5s ease-in-out infinite;transform-box:view-box}
+.flop{animation:flop 2.4s ease-in-out infinite;transform-box:view-box}
+.pom{animation:pom 1.6s ease-in-out infinite;transform-box:view-box}
+.bell{animation:pom 1.4s ease-in-out infinite;transform-box:view-box}
+.steam{animation:steam 2.4s ease-out infinite}
+.glow{animation:glow 1.8s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.flame{animation:flame .9s ease-in-out infinite;transform-box:view-box}
+.halo{animation:halo 2.4s ease-in-out infinite}
+.flapw{animation:flapw 1.6s ease-in-out infinite;transform-box:view-box}
+@keyframes bob{0%,100%{transform:scale(1,1)}50%{transform:scale(1.03,.96)}}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.12)}}
+@keyframes look{0%,15%,100%{transform:translateX(0)}30%,45%{transform:translateX(-3px)}60%,80%{transform:translateX(3px)}}
+@keyframes sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+@keyframes wave{0%,100%{transform:rotate(0)}50%{transform:rotate(-30deg)}}
+@keyframes hop{0%,100%{transform:translateY(0)}45%,55%{transform:translateY(-7px)}}
+@keyframes cheer{from{transform:translateY(0)}to{transform:translateY(-4px)}}
+@keyframes giggle{from{transform:rotate(-2deg)}to{transform:rotate(2deg)}}
+@keyframes clapL{from{transform:translateX(-3px)}to{transform:translateX(2px)}}
+@keyframes clapR{from{transform:translateX(3px)}to{transform:translateX(-2px)}}
+@keyframes bowdown{0%,30%,100%{transform:translateY(0) scale(1,1)}50%,70%{transform:translateY(4px) scale(1.06,.86)}}
+@keyframes stretch{0%,100%{transform:scale(1,1)}45%,60%{transform:scale(.94,1.1)}}
+@keyframes breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.02,.97)}}
+@keyframes floatup{0%{transform:translateY(4px) scale(.6);opacity:0}25%{opacity:1;transform:translateY(-4px) scale(1)}100%{transform:translateY(-26px) scale(1);opacity:0}}
+@keyframes zz{0%{transform:translate(0,0);opacity:0}30%{opacity:1}100%{transform:translate(10px,-22px);opacity:0}}
+@keyframes spark{0%,100%{transform:scale(.6);opacity:.3}50%{transform:scale(1.1);opacity:1}}
+@keyframes scratch{from{transform:translate(-1.5px,1px)}to{transform:translate(1.5px,-1px)}}
+@keyframes drip{0%,40%{transform:translateY(0);opacity:0}50%{opacity:1}100%{transform:translateY(8px);opacity:0}}
+@keyframes vsign{0%,100%{transform:rotate(0)}50%{transform:rotate(-10deg)}}
+@keyframes tail{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg)}}
+@keyframes flop{0%,100%{transform:rotate(0)}50%{transform:rotate(6deg)}}
+@keyframes pom{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg)}}
+@keyframes steam{0%{transform:translateY(3px);opacity:0}30%{opacity:.9}100%{transform:translateY(-9px);opacity:0}}
+@keyframes glow{0%,100%{opacity:.5;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
+@keyframes flame{0%,100%{transform:scale(1,1) rotate(-3deg)}50%{transform:scale(.92,1.08) rotate(3deg)}}
+@keyframes halo{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes flapw{0%,100%{transform:scaleX(1)}50%{transform:scaleX(.88)}}

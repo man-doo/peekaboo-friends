@@ -1,0 +1,16 @@
+# 빌드 결과물 (exe 는 GitHub Releases 로 배포)
+*.exe
+src/obj/
+dist/
+
+# 개인 설정·백업
+*.ini
+backup/
+
+# 기타
+*.tmp
+*.new
+*.old
+.vs/
+node_modules/
+*.zip
