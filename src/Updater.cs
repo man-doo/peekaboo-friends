@@ -1,5 +1,5 @@
 // 새 버전 확인과 업데이트 (GitHub Releases)
-// - 켜고 조금 뒤, 그리고 하루에 한 번 "최신 버전이 몇이야?"만 물어본다 (개인 정보는 보내지 않음)
+// - 켜고 20초 뒤(인터넷이 아직 안 붙어 실패하면 10분 뒤 다시, 최대 3번), 그리고 하루에 한 번 "최신 버전이 몇이야?"만 물어본다 (개인 정보는 보내지 않음)
 // - 새 버전이 있으면 먼저 묻고, 받은 파일은 함께 올린 SHA-256 지문과 같을 때만 바꿔 끼운다
 using System;
 using System.Collections.Generic;
@@ -29,12 +29,17 @@ namespace PeekabooFriends
         static Settings cfg;
         static DispatcherTimer timer;
         static bool busy;
+        static int failures;                 // 연달아 자동 확인에 실패한 횟수
+        public const int MaxRetries = 3;
+        public const double FirstDelay = 20; // 초
+        public const double RetryDelay = 600; // 초 (10분)
 
         class Release { public string Tag, Page, ExeUrl, ShaUrl, Notes; public Version Ver; }
 
         // 시험용 (PEEKABOO_DEV=1 일 때만):
         //   PEEKABOO_UPDATE_API     최신 버전 정보를 받을 주소 (가짜 서버, 또는 GitHub 의 특정 태그 /releases/tags/v1.1)
-        //   PEEKABOO_UPDATE_DELAY   첫 확인까지 기다릴 초 (기본 45)
+        //   PEEKABOO_UPDATE_DELAY   첫 확인까지 기다릴 초 (기본 20)
+        //   PEEKABOO_UPDATE_RETRY   자동 확인에 실패했을 때 다시 하기까지 기다릴 초 (기본 600)
         //   PEEKABOO_UPDATE_AUTO=1  묻지 않고 바로 업데이트, 안내 창 대신 기록(PEEKABOO_LOG)만
         //   PEEKABOO_FAKE_VERSION   지금 버전을 이 숫자로 여김 (업데이트한 뒤 켜진 새 버전에는 적용 안 함)
         public static Version Current
@@ -53,15 +58,39 @@ namespace PeekabooFriends
         {
             cfg = settings;
             CleanupLeftovers();
-            double delay;
-            if (!double.TryParse(Dev.Get("PEEKABOO_UPDATE_DELAY") ?? "45", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out delay) || delay < 1) delay = 45;
-            timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(delay) };
+            timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Seconds("PEEKABOO_UPDATE_DELAY", FirstDelay)) };
             timer.Tick += delegate
             {
                 timer.Interval = TimeSpan.FromHours(24);
                 if (cfg.AutoUpdate) Check(false);
             };
             timer.Start();
+        }
+
+        static double Seconds(string name, double fallback)
+        {
+            double v;
+            if (!double.TryParse(Dev.Get(name) ?? "", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) || v < 1) v = fallback;
+            return v;
+        }
+
+        // 자동 확인에 실패하면(부팅 직후라 인터넷이 아직 안 붙었거나 잠깐 끊김) 10분 뒤 다시.
+        // 3번까지만 다시 하고, 그래도 안 되면 원래대로 하루 뒤 (GitHub 확인 한도를 아끼려고)
+        static void Failed()
+        {
+            failures++;
+            if (timer == null) return;
+            if (failures <= MaxRetries)
+            {
+                timer.Interval = TimeSpan.FromSeconds(Seconds("PEEKABOO_UPDATE_RETRY", RetryDelay));
+                Dev.Log("update-retry " + failures);
+            }
+            else
+            {
+                failures = 0;
+                timer.Interval = TimeSpan.FromHours(24);
+                Dev.Log("update-retry-giveup");
+            }
         }
 
         // 지난 업데이트에서 남은 옛 파일 정리 (바꿔 끼운 직후에는 아직 쓰는 중일 수 있어 조금 뒤 한 번 더)
@@ -135,7 +164,8 @@ namespace PeekabooFriends
             {
                 Release rel = null;
                 try { rel = await FetchLatest(); }
-                catch (Exception ex) { Dev.Log("update-check-failed " + ex.Message); if (manual) Info("업데이트를 확인하지 못했어요.\n인터넷 연결을 확인한 뒤 다시 해 주세요."); return; }
+                catch (Exception ex) { Dev.Log("update-check-failed " + ex.Message); if (manual) Info("업데이트를 확인하지 못했어요.\n인터넷 연결을 확인한 뒤 다시 해 주세요."); else Failed(); return; }
+                if (!manual) failures = 0;
                 var cur = Current;
                 Dev.Log("update-check current=" + cur + " latest=" + (rel == null ? "-" : rel.Tag));
                 if (rel == null || rel.Ver <= new Version(cur.Major, cur.Minor, Math.Max(0, cur.Build)))

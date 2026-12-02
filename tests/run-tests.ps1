@@ -161,14 +161,27 @@ function Test-Update([string]$name, [string]$inst, [string]$mode) {
     [IO.File]::WriteAllText((Join-Path $srvDir 'PeekabooFriends.exe.sha256'), "$shaText  PeekabooFriends.exe`n")
     $before = (Get-FileHash $appExe -Algorithm SHA256).Hash.ToLowerInvariant()
     $port = Get-Random -Minimum 20000 -Maximum 40000
-    $srv = Start-Process node -ArgumentList "$(Q $fake) $port $(Q $srvDir) v$short" -PassThru -WindowStyle Hidden
+    # retry: 처음 2번은 확인 실패(인터넷이 아직 안 붙은 상황) → 다시 해서 업데이트 / giveup: 계속 실패 → 3번만 다시 하고 멈춤
+    $failFirst = @{ retry = 2; giveup = 99 }[$mode]; if (-not $failFirst) { $failFirst = 0 }
+    $srv = Start-Process node -ArgumentList "$(Q $fake) $port $(Q $srvDir) v$short $failFirst" -PassThru -WindowStyle Hidden
     try {
-        $up = Wait-Until { try { (Invoke-WebRequest "http://127.0.0.1:$port/latest" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 15
+        $up = Wait-Until { try { (Invoke-WebRequest "http://127.0.0.1:$port/ping" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } 15
         if (-not $up) { Report $name $false '가짜 서버가 안 켜짐'; return }
-        $envs = @{ PEEKABOO_UPDATE_API = "http://127.0.0.1:$port/latest"; PEEKABOO_UPDATE_DELAY = '2'; PEEKABOO_UPDATE_AUTO = '1' }
+        $envs = @{ PEEKABOO_UPDATE_API = "http://127.0.0.1:$port/latest"; PEEKABOO_UPDATE_DELAY = '2'; PEEKABOO_UPDATE_RETRY = '2'; PEEKABOO_UPDATE_AUTO = '1' }
         if ($mode -ne 'same') { $envs['PEEKABOO_FAKE_VERSION'] = '0.1' }
         $sb = Start-Sandbox $appExe $dir $inst $good $envs
-        if ($mode -eq 'ok') {
+        if ($mode -eq 'retry') {
+            $swapped = Wait-Until { (Read-Text $sb.Log) -match 'update-swapped' } 60
+            $log = Read-Text $sb.Log
+            $fails = ([regex]::Matches($log, 'update-check-failed')).Count
+            Report $name ($swapped -and $fails -eq 2 -and $log.Contains('update-retry 2')) "실패 ${fails}번 뒤 다시 해서 바꿔 끼움=$swapped"
+        } elseif ($mode -eq 'giveup') {
+            $gaveUp = Wait-Until { (Read-Text $sb.Log) -match 'update-retry-giveup' } 60
+            Start-Sleep -Seconds 6   # 멈춘 뒤에도 계속 물어보는지 (다시 하는 간격 2초의 3배)
+            $log = Read-Text $sb.Log
+            $fails = ([regex]::Matches($log, 'update-check-failed')).Count
+            Report $name ($gaveUp -and $fails -eq 4 -and -not $sb.Process.HasExited) "확인 ${fails}번(처음 1 + 다시 3) 뒤 멈춤=$gaveUp, 앱 계속 켜짐=$(-not $sb.Process.HasExited)"
+        } elseif ($mode -eq 'ok') {
             $restarted = Wait-Until { (Read-Text $sb.Log) -match 'start v\S+ after-update' } 90
             $cleaned = Wait-Until { -not (Test-Path "$appExe.old") -and -not (Test-Path "$appExe.new") } 30
             $after = (Get-FileHash $appExe -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -199,6 +212,8 @@ function Test-Update([string]$name, [string]$inst, [string]$mode) {
 Test-Update '업데이트: 새 버전' 'upd1' 'ok'
 Test-Update '업데이트: 지문이 틀린 파일은 거부' 'upd2' 'tampered'
 Test-Update '업데이트: 같은 버전이면 그대로' 'upd3' 'same'
+Test-Update '업데이트: 확인 실패하면 다시 해서 받기' 'upd4' 'retry'
+Test-Update '업데이트: 계속 실패하면 3번만 다시 하고 멈춤' 'upd5' 'giveup'
 
 $env:PEEKABOO_DEV = $prevDev; $env:PEEKABOO_DATA = $prevData
 $fail = Write-Summary $Out $title
