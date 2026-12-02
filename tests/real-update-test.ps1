@@ -22,6 +22,16 @@ if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $title = "실제 업데이트 확인 ($Tag)"
 
+# GitHub 은 로그인 없이 한 시간에 60번만 물어볼 수 있다. 다 썼으면 앱도 확인을 못 해서 시험이 의미 없음
+if (-not $Api) {
+    $rl = (Invoke-RestMethod 'https://api.github.com/rate_limit' -Headers $gh).resources.core
+    if ($rl.remaining -lt 5) {
+        $at = [DateTimeOffset]::FromUnixTimeSeconds([long]$rl.reset).ToLocalTime().ToString('HH:mm')
+        Report 'GitHub 확인 한도' $false "이 인터넷 주소에서 한 시간에 60번인 한도를 다 썼어요. $at 이후에 다시 해 주세요."
+        $null = Write-Summary $Out $title; exit 1
+    }
+}
+
 # ── 새 버전 정보 (미리 보기 Release) ──
 if (-not $Api) { $Api = "https://api.github.com/repos/$repo/releases/tags/$Tag" }
 $rel = Invoke-RestMethod $Api -Headers $gh
