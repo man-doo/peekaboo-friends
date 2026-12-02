@@ -38,15 +38,15 @@ using Path = System.Windows.Shapes.Path;
 [assembly: AssemblyTitle("빼꼼 친구들")]
 [assembly: AssemblyProduct("빼꼼 친구들")]
 [assembly: AssemblyDescription("Christmas desktop friends")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace PeekabooFriends
 {
     static class Program
     {
         public const string AppName = "빼꼼 친구들";
-        public const string Version = "1.0";      // 고르기 창 구석·도움말에 보임
+        public const string Version = "1.1";      // 고르기 창 구석·도움말에 보임
         public const string MadeBy = "liger";
         public static bool AfterUpdate; // 업데이트로 방금 바뀐 새 버전이 켜지는 중
 
