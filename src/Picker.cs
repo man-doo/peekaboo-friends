@@ -44,13 +44,14 @@ namespace PeekabooFriends
         // ── 도움말 (? 버튼) ──
         static readonly string[][] HelpText =
         {
-            new[] { "친구와 놀기", "친구를 누르면 여러 가지로 반응해요.\n끌어서 원하는 곳에 둘 수 있고, 작업표시줄 근처에 놓으면 다시 작업표시줄 뒤에서 빼꼼해요.\n친구를 우클릭하면 제스처·친구 바꾸기·크기·설정 메뉴가 나와요." },
+            new[] { "친구와 놀기", "친구를 누르면 여러 가지로 반응해요.\n끌어서 원하는 곳에 둘 수 있고, 작업표시줄 근처에 놓으면 다시 작업표시줄 뒤에서 빼꼼해요.\n친구를 우클릭하면 제스처·친구 바꾸기·크기 메뉴가 나오고, '설정…'에서 나머지를 바꿀 수 있어요.\n모니터가 여러 대면 친구가 놓인 모니터의 작업표시줄에 붙어요." },
+            new[] { "알림 · 나만의 D-day", "설정 창에서 '쉬는 시간 알림'을 켜면 컴퓨터를 오래 쓸 때 친구가 쉬자고 말해요.\n'나만의 D-day'에 생일·여행 같은 날을 넣으면 30일 전부터 D-day 를 알려 주고, 그날 축하해 줘요." },
             new[] { "여러 친구", "고르기 창의 '여러 명 함께 고르기'로 한 번에 5명까지 데려올 수 있어요.\n가까이 붙어 있는 친구끼리는 가끔 인사하고 이야기해요." },
             new[] { "나만의 친구", "왼쪽 아래 '＋ 나만의 친구 만들기'에서 종류·색·모자·소품을 골라 저장해요.\n'내가 만든 친구'에서 고르면 이름 아래에 고치기 · 친구 코드 복사 · 지우기가 있어요.\n지우기는 두 번 눌러야 지워지고, 화면에 나와 있는 친구는 먼저 우클릭 → '이 친구만 보내기'로 보낸 뒤 지울 수 있어요." },
             new[] { "친구 코드", "'친구 코드 복사'로 PKB1-로 시작하는 코드를 메신저로 보내 주세요.\n받은 사람은 '친구 코드 붙여넣기'에 넣으면 같은 친구를 데려올 수 있어요." },
             new[] { "숨기기 · 발표할 때", "시계 옆 ^ 안의 아이콘을 누르면 '친구들 숨기기'와 '모두 작업표시줄로 불러오기'가 있어요.\n슬라이드 쇼나 전체 화면 영상 중에는 친구들이 알아서 숨었다가 끝나면 다시 나와요.\n숨겨 둔 채로 앱을 한 번 더 실행해도 다시 나와요." },
             new[] { "업데이트", "새 버전이 나오면 하루에 한 번 확인해서 먼저 물어봐요. 업데이트해도 친구와 설정은 그대로예요.\n아래 \"업데이트 확인\"으로 바로 확인할 수도 있어요." },
-            new[] { "끄기 · 지우기", "친구 우클릭(또는 ^ 아이콘) → '닫기'로 꺼요.\n완전히 지우려면 메뉴에서 'Windows 시작할 때 자동 실행'을 끈 뒤, exe 파일과 %LOCALAPPDATA%\\PeekabooFriends 폴더를 지우면 돼요." },
+            new[] { "끄기 · 지우기", "친구 우클릭(또는 ^ 아이콘) → '닫기'로 꺼요.\n완전히 지우려면 설정에서 'Windows 시작할 때 자동 실행'을 끈 뒤, exe 파일과 %LOCALAPPDATA%\\PeekabooFriends 폴더를 지우면 돼요." },
         };
 
         static void ShowHelp(Window owner)
@@ -209,7 +210,7 @@ namespace PeekabooFriends
             var randomBtn = (Button)N("RandomBtn");
             var subtitle = (TextBlock)N("Subtitle");
             var sizeXS = (RadioButton)N("SizeXS"); var sizeS = (RadioButton)N("SizeS"); var sizeM = (RadioButton)N("SizeM"); var sizeL = (RadioButton)N("SizeL");
-            var play = (CheckBox)N("PlayToggle"); var seek = (CheckBox)N("SeekToggle");
+            var moreBtn = (Button)N("MoreSettings");
             var talk = (CheckBox)N("TalkToggle"); var snow = (CheckBox)N("SnowToggle"); var together = (CheckBox)N("TogetherToggle");
             ((Image)N("AppIcon")).Source = Tools.IconFrame(52);
 
@@ -660,11 +661,21 @@ namespace PeekabooFriends
             sizeS.Checked += delegate { scale = 0.75; setSize(scale); };
             sizeM.Checked += delegate { scale = 1.0; setSize(scale); };
             sizeL.Checked += delegate { scale = 1.3; setSize(scale); };
-            play.IsChecked = cfg.Play;
-            seek.IsChecked = cfg.HideSeek;
             talk.IsChecked = cfg.Talk;
             snow.IsChecked = cfg.Snow;
             together.IsChecked = cfg.Together;
+            // 나머지 설정(혼자 놀기·숨바꼭질·알림·D-day·자동 실행…)은 설정 창에서. 여기서 바꾼 것도 먼저 넘겨주고, 닫으면 다시 받아 온다
+            moreBtn.Click += delegate
+            {
+                cfg.Scale = scale; cfg.Talk = talk.IsChecked == true; cfg.Snow = snow.IsChecked == true; cfg.Together = together.IsChecked == true;
+                SettingsWindow.Open(cfg, w);
+                double newScale = cfg.Scale;
+                var rb = newScale < 0.65 ? sizeXS : newScale < 0.9 ? sizeS : newScale > 1.15 ? sizeL : sizeM;
+                if (rb.IsChecked != true) rb.IsChecked = true;
+                scale = newScale; // "아주 크게"(1.6)처럼 고르기 창에 없는 크기도 그대로 둔다
+                setSize(scale);
+                talk.IsChecked = cfg.Talk; snow.IsChecked = cfg.Snow; together.IsChecked = cfg.Together;
+            };
 
             search.TextChanged += delegate { if (mode != "grid") setMode("grid"); filter(); };
             okBtn.Click += delegate
@@ -769,8 +780,6 @@ namespace PeekabooFriends
             if (result != true) return null;
             var picked = multi && chosen.Count > 0 ? chosen.Select(f => f.Name).ToList() : new List<string> { sel.Name };
             cfg.Scale = scale;
-            cfg.Play = play.IsChecked == true;
-            cfg.HideSeek = seek.IsChecked == true;
             cfg.Talk = talk.IsChecked == true;
             cfg.Snow = snow.IsChecked == true;
             cfg.Together = together.IsChecked == true;

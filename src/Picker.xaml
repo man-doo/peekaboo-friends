@@ -455,9 +455,6 @@
                     </StackPanel>
                   </Border>
                 </StackPanel>
-                <CheckBox x:Name="PlayToggle" Style="{StaticResource Switch}" Margin="2,0,0,10">
-                  <StackPanel><TextBlock Text="가끔 혼자 놀기" FontSize="14" FontFamily="{DynamicResource Cute}"/><TextBlock Text="두리번·콧노래·기지개 같은 행동을 가끔 해요" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel>
-                </CheckBox>
                 <CheckBox x:Name="TalkToggle" Style="{StaticResource Switch}" Margin="2,0,0,10">
                   <StackPanel><TextBlock Text="가끔 말 걸기" FontSize="14" FontFamily="{DynamicResource Cute}"/><TextBlock Text="크리스마스 D-day, 물 마시기 같은 한마디를 해요" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel>
                 </CheckBox>
@@ -467,9 +464,9 @@
                 <CheckBox x:Name="TogetherToggle" Style="{StaticResource Switch}" Margin="2,0,0,10">
                   <StackPanel><TextBlock Text="친구끼리 놀기" FontSize="14" FontFamily="{DynamicResource Cute}"/><TextBlock Text="가까이 있는 친구끼리 인사하고 이야기해요" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel>
                 </CheckBox>
-                <CheckBox x:Name="SeekToggle" Style="{StaticResource Switch}" Margin="2,0,0,0">
-                  <StackPanel><TextBlock Text="가끔 숨바꼭질" FontSize="14" FontFamily="{DynamicResource Cute}"/><TextBlock Text="1~2분에 한 번 작업표시줄 뒤로 숨었다 나와요" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel>
-                </CheckBox>
+                <Button x:Name="MoreSettings" Style="{StaticResource Link}" Margin="2,0,0,0" FontSize="13">
+                  <TextBlock Text="설정 더 보기 — 혼자 놀기 · 숨바꼭질 · 쉬는 시간 알림 · 나만의 D-day · 자동 실행" TextWrapping="Wrap"/>
+                </Button>
               </StackPanel>
             </ScrollViewer>
 

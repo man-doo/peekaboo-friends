@@ -31,7 +31,8 @@ $resources = @(
     "/resource:$gres,PeekabooFriends.g.resources",
     "/resource:$data,friends.tsv.gz",
     "/resource:$(Join-Path $src 'app.css'),app.css",
-    "/resource:$(Join-Path $src 'Picker.xaml'),Picker.xaml"
+    "/resource:$(Join-Path $src 'Picker.xaml'),Picker.xaml",
+    "/resource:$(Join-Path $src 'SettingsWindow.xaml'),SettingsWindow.xaml"
 )
 
 function Invoke-Csc([string]$target, [string]$icon) {

@@ -63,6 +63,12 @@ $r = Invoke-Tool "--license-test $(Q $o)" 60
 $t = Read-Text $o
 Report '글꼴 라이선스 창' ($t.Contains('Jua: True') -and $t.Contains('Gowun: True') -and $t.Contains('OFL: True')) $(if ($t) { ($t -split "`r?`n" | Select-Object -Skip 1) -join ' ' } else { "결과 없음 ($r)" })
 
+$o = Join-Path $Out 'lines.txt'
+$r = Invoke-Tool "--lines-test $(Q $o)" 60
+$t = Read-Text $o
+$m = [regex]::Match($t, '틀림 (\d+)\s*$')
+Report 'D-day·만난 날·새 설정 저장' ($m.Success -and $m.Groups[1].Value -eq '0' -and ([regex]::Matches($t, '(?m)^맞음').Count -ge 15)) $(if ($m.Success) { "맞음 $([regex]::Matches($t, '(?m)^맞음').Count)개, 틀림 $($m.Groups[1].Value)개" } else { "결과 없음 ($r)" })
+
 # ── 3. 화면 사진 (눈으로 확인용, 만들어지기만 하면 통과) ──
 $shotList = @(
     @('친구 고르기 창', "--picker-shot $(Q (Join-Path $shots 'picker.png'))", 'picker.png'),
@@ -74,7 +80,8 @@ $shotList = @(
     @('제스처 전체', "--gestures $(Q (Join-Path $shots 'gestures.png'))", 'gestures.png'),
     @('친구끼리 제스처', "--pair-shot $(Q (Join-Path $shots 'pair.png'))", 'pair.png'),
     @('말풍선·눈', "--overlay-shot $(Q (Join-Path $shots 'overlay.png'))", 'overlay.png'),
-    @('아이콘', "--icon-sheet $(Q (Join-Path $shots 'icons.png'))", 'icons.png')
+    @('아이콘', "--icon-sheet $(Q (Join-Path $shots 'icons.png'))", 'icons.png'),
+    @('설정 창', "--settings-shot $(Q (Join-Path $shots 'settings-window.png'))", 'settings-window.png')
 )
 foreach ($s in $shotList) {
     $r = Invoke-Tool $s[1] 90
@@ -111,6 +118,11 @@ function Test-Launch([string]$name, [string]$inst, $settings, [int]$seconds, [in
 }
 
 $null = Test-Launch '켜기: 친구 3명' 'normal' $good 15 3
+# 쉬는 시간 알림 (시험에서는 30분 대신 30초)
+$sb = Start-Sandbox $exe (Join-Path $run 'break') 'brk' ($good + "Break=30`n") @{ PEEKABOO_BREAK_FAST = '1' }
+$said = Wait-Until { (Read-Text $sb.Log) -match 'break-reminder' } 60
+try { $sb.Process.Kill() } catch { }
+Report '쉬는 시간 알림' $said $(if ($said) { '정한 시간이 지나자 친구가 쉬자고 말함' } else { '60초 안에 알림 없음' })
 
 $bad = [ordered]@{
     '빈 파일'          = ''

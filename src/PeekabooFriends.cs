@@ -59,6 +59,17 @@ namespace PeekabooFriends
                 bool dev = Dev.On; // 빌드·확인용 옵션은 이 표시가 있을 때만
                 if (!dev) args = new string[0];
                 if (args.Length == 3 && args[0] == "--parity") { Tools.Parity(args[1], args[2]); return 0; }
+                if (args.Length == 2 && args[0] == "--settings-shot")
+                {
+                    new Application();
+                    SettingsWindow.ShotPath = args[1];
+                    var sc = new Settings { Break = 60 };
+                    sc.Slots.Clear();
+                    sc.DDays.Add(new DDay { Name = "내 생일", Date = DateTime.Today.AddDays(12), Yearly = true });
+                    SettingsWindow.Open(sc, null);
+                    return 0;
+                }
+                if (args.Length == 2 && args[0] == "--lines-test") { Tools.LinesTest(args[1]); return 0; }
                 if (args.Length == 2 && args[0] == "--screens") { File.WriteAllText(args[1], Screens.Describe(), new UTF8Encoding(false)); return 0; }
                 if (args.Length == 2 && args[0] == "--icon") { Tools.MakeIcon(args[1]); return 0; }
                 if (args.Length == 2 && args[0] == "--sheet") { Tools.MakeSheet(args[1]); return 0; }
@@ -118,10 +129,12 @@ namespace PeekabooFriends
                         cfg.Save();
                     }
                     AutoStart.Refresh();
+                    if (!cfg.Met.HasValue) { cfg.Met = DateTime.Today; cfg.Save(); } // 처음 만난 날 (예전 버전에서 온 경우 오늘부터)
 
                     Party.Cfg = cfg;
                     foreach (var slot in cfg.Slots.ToList()) Party.Add(slot, false);
                     Party.StartTogether();
+                    Party.StartBreak();
                     Tray.Start();
                     Party.StartWatch();
                     Updater.Start(cfg);
@@ -833,12 +846,60 @@ namespace PeekabooFriends
         }
     }
 
+    // 나만의 D-day: 이름 · 날짜 · 매년 반복 (설정 파일에는 "DDay=이름|yyyy-MM-dd|1")
+    class DDay
+    {
+        public const int Max = 3;
+        public string Name;
+        public DateTime Date;
+        public bool Yearly;
+
+        public static string CleanName(string v)
+        {
+            var t = Slot.CleanValue(v).Replace("|", "").Trim();
+            var e = StringInfo.GetTextElementEnumerator(t);
+            var sb = new StringBuilder();
+            for (int n = 0; e.MoveNext() && n < 12; n++) sb.Append(e.GetTextElement());
+            return sb.ToString().Trim();
+        }
+
+        public static DDay Parse(string v)
+        {
+            var p = v.Split('|');
+            DateTime d;
+            if (p.Length < 2 || !DateTime.TryParseExact(p[1].Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) return null;
+            string name = CleanName(p[0]);
+            if (name.Length == 0) return null;
+            return new DDay { Name = name, Date = d.Date, Yearly = p.Length > 2 && p[2].Trim() == "1" };
+        }
+
+        public string Format() { return CleanName(Name) + "|" + Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "|" + (Yearly ? "1" : "0"); }
+
+        // 오늘부터 며칠 남았는지 (지난 날이면 -1). 매년이면 올해 또는 내년 그날
+        public int DaysLeft(DateTime today)
+        {
+            today = today.Date;
+            DateTime next = Date;
+            if (Yearly)
+            {
+                next = Same(Date, today.Year);
+                if (next < today) next = Same(Date, today.Year + 1);
+            }
+            return next < today ? -1 : (int)(next - today).TotalDays;
+        }
+        static DateTime Same(DateTime d, int year) { return new DateTime(year, d.Month, Math.Min(d.Day, DateTime.DaysInMonth(year, d.Month))); } // 2월 29일은 28일로
+    }
+
     class Settings
     {
         public readonly List<Slot> Slots = new List<Slot> { new Slot() }; // 0번이 처음 친구, 나머지는 같이 노는 친구
         public double Scale = 1;
         public bool HideSeek = false, Play = true, Topmost = true, Talk = true, Snow = true, Together = true, AutoUpdate = true;
         public string SkipVersion = ""; // "이 버전 건너뛰기"로 고른 버전
+        public int Break = 0; // 쉬는 시간 알림 간격(분). 0 = 끔
+        public static readonly int[] Breaks = { 0, 30, 60, 90 };
+        public readonly List<DDay> DDays = new List<DDay>();
+        public DateTime? Met; // 처음 만난 날 ("만난 지 100일!")
         public readonly List<string> Customs = new List<string>(); // 내가 만든 친구 (친구 코드)
         public bool ReadFailed; // 설정 파일이 있는데 읽지 못함 → 이번에는 덮어쓰지 않는다 (내가 만든 친구 보호)
 
@@ -900,6 +961,14 @@ namespace PeekabooFriends
                         case "Together": s.Together = v == "1"; break;
                         case "AutoUpdate": s.AutoUpdate = v == "1"; break;
                         case "SkipVersion": s.SkipVersion = v; break;
+                        case "Break": if (num && Breaks.Contains((int)d)) s.Break = (int)d; break;
+                        case "DDay": { var dd = DDay.Parse(v); if (dd != null && s.DDays.Count < DDay.Max) s.DDays.Add(dd); break; }
+                        case "Met":
+                            {
+                                DateTime m;
+                                if (DateTime.TryParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out m) && m.Year >= 2020 && m <= DateTime.Today) s.Met = m;
+                                break;
+                            }
                         case "Custom": if (v.Length > 0 && s.Customs.Count < 1000) s.Customs.Add(v); break;
                         default:
                             if (k.StartsWith("Friend") && v.Length > 0 && s.Slots.Count < Party.Max) s.Slots.Add(Slot.Parse(v));
@@ -939,6 +1008,9 @@ namespace PeekabooFriends
                 lines.Add("Together=" + (Together ? "1" : "0"));
                 lines.Add("AutoUpdate=" + (AutoUpdate ? "1" : "0"));
                 if (!string.IsNullOrEmpty(SkipVersion)) lines.Add("SkipVersion=" + Slot.CleanValue(SkipVersion));
+                lines.Add("Break=" + Break.ToString(ci));
+                if (Met.HasValue) lines.Add("Met=" + Met.Value.ToString("yyyy-MM-dd", ci));
+                foreach (var d in DDays.Take(DDay.Max)) lines.Add("DDay=" + d.Format());
                 foreach (var c in Customs) lines.Add("Custom=" + c);
                 string tmp = FilePath + ".tmp";
                 File.WriteAllLines(tmp, lines, new UTF8Encoding(false));
@@ -1175,6 +1247,31 @@ namespace PeekabooFriends
             togetherTimer.Start();
         }
 
+        // ── 쉬는 시간 알림: 컴퓨터를 계속 쓴 시간이 정한 간격을 넘으면 한 친구가 쉬자고 말한다 ──
+        // 1분에 한 번만 확인 (자원 거의 안 씀). 5분 넘게 자리를 비우면 쉰 것으로 보고 다시 센다.
+        static DispatcherTimer breakTimer;
+        static DateTime activeSince = DateTime.Now;
+        static bool breakFast;
+        public static void StartBreak()
+        {
+            breakFast = Dev.Get("PEEKABOO_BREAK_FAST") == "1"; // 확인용: 분 대신 초로 세기
+            breakTimer = new DispatcherTimer { Interval = breakFast ? TimeSpan.FromSeconds(2) : TimeSpan.FromMinutes(1) };
+            breakTimer.Tick += delegate { CheckBreak(DateTime.Now, breakFast ? 0 : Figure.IdleSeconds()); };
+            breakTimer.Start();
+        }
+        public static void ResetBreak() { activeSince = DateTime.Now; }
+        static void CheckBreak(DateTime now, double idle)
+        {
+            if (Cfg == null || Cfg.Break <= 0 || idle > 300) { activeSince = now; return; }
+            var used = now - activeSince;
+            if (ShouldHide || (breakFast ? used.TotalSeconds : used.TotalMinutes) < Cfg.Break) return; // 발표·전체 화면 중이면 끝난 뒤에
+            var free = Figures.Where(f => f.Free).ToList();
+            if (free.Count == 0) return;
+            activeSince = now;
+            free[rand.Next(free.Count)].Remind();
+            Dev.Log("break-reminder");
+        }
+
         static bool Near(Figure a, Figure b)
         {
             double s = a.Scale;
@@ -1319,24 +1416,74 @@ namespace PeekabooFriends
             return null;
         }
 
+        // 나만의 D-day 와 만난 날. today=true 면 "오늘이 그날"인 것만 (켤 때 인사용)
+        public static List<string> Personal(Settings cfg, DateTime now, bool todayOnly)
+        {
+            var list = new List<string>();
+            if (cfg == null) return list;
+            var d = now.Date;
+            foreach (var dd in cfg.DDays)
+            {
+                int left = dd.DaysLeft(d);
+                if (left == 0) { list.Add("오늘은 " + Josa(dd.Name, "이에요!", "예요!")); list.Add(dd.Name + " 축하해요!"); }
+                else if (!todayOnly && left > 0 && left <= 30)
+                {
+                    list.Add(dd.Name + "까지 D-" + left + "!");
+                    if (left == 1) list.Add("내일이 " + Josa(dd.Name, "이에요!", "예요!"));
+                    else list.Add(dd.Name + "까지 " + left + "일 남았어요");
+                }
+            }
+            if (cfg.Met.HasValue)
+            {
+                int n = (int)(d - cfg.Met.Value.Date).TotalDays + 1; // 만난 날이 1일째
+                int years = d.Year - cfg.Met.Value.Year;
+                if (years >= 1 && d.Month == cfg.Met.Value.Month && d.Day == cfg.Met.Value.Day) list.Add("우리 만난 지 " + years + "년이에요!");
+                else if (n == 50 || (n >= 100 && n % 100 == 0)) { list.Add("우리 만난 지 " + n + "일이에요!"); list.Add("오늘이 우리 " + n + "일째 되는 날!"); }
+            }
+            return list;
+        }
+
+        static string Weekday(DateTime now)
+        {
+            double h = now.Hour + now.Minute / 60.0;
+            switch (now.DayOfWeek)
+            {
+                case DayOfWeek.Monday: return h < 12 ? "월요일이에요, 오늘도 힘내요!" : "월요일 반 지나갔어요!";
+                case DayOfWeek.Wednesday: return "벌써 수요일, 반 왔어요!";
+                case DayOfWeek.Friday: return h >= 15 ? "조금만 더 하면 주말이에요!" : "드디어 금요일!";
+                case DayOfWeek.Saturday:
+                case DayOfWeek.Sunday: return "주말이에요, 푹 쉬어요~";
+            }
+            return null;
+        }
+
         public static string Greeting()
         {
             var now = DateTime.Now;
+            var p = Personal(Party.Cfg, now, true);
+            if (p.Count > 0) return p[0];
             var s = Season(now);
             if (s.Count > 0) return s[0];
-            return Time(now) ?? "안녕하세요!";
+            return Time(now) ?? Weekday(now) ?? "안녕하세요!";
         }
+
+        // 쉬는 시간 알림
+        static readonly string[] Rest = { "쉬는 시간이에요! 기지개 쭉~", "잠깐 일어나서 스트레칭 해요!", "눈 감고 10초만 쉬어요", "물 한 잔 마시고 와요", "어깨 한 번 돌려 볼까요?" };
+        public static string BreakTime() { return Pick(Rest); }
 
         public static string Intro(string name) { return "안녕하세요, " + Josa(name, "이에요", "예요") + "!"; }
 
         public static string Next()
         {
             var now = DateTime.Now;
+            var p = Personal(Party.Cfg, now, false);
             var s = Season(now);
-            string t = Time(now);
+            string t = Time(now), w = Weekday(now);
             int r = rand.Next(100);
-            if (s.Count > 0 && r < 45) return Pick(s);
-            if (t != null && r < 70) return t;
+            if (p.Count > 0 && r < 35) return Pick(p);
+            if (s.Count > 0 && r < 60) return Pick(s);
+            if (t != null && r < 75) return t;
+            if (w != null && r < 85) return w;
             return Pick(Care);
         }
 
@@ -1373,6 +1520,15 @@ namespace PeekabooFriends
             else if (d.Month == 12 && d.Day == 25) list.Add(Tuple.Create("메리 크리스마스!", "메리 크리스마스~", "heart"));
             else if (d.Month == 12) list.Add(Tuple.Create("올해 고마웠어", "내년에도 같이 있자", "heart"));
             else if (d.Month == 1 && d.Day <= 15) list.Add(Tuple.Create("새해 복 많이 받아!", "너도 많이 받아!", "highfive"));
+            if (Party.Cfg != null)
+                foreach (var dd in Party.Cfg.DDays)
+                {
+                    int left = dd.DaysLeft(d);
+                    if (left == 0) list.Add(Tuple.Create("오늘 " + Josa(dd.Name, "이래!", "래!"), "축하해!", "cheer"));
+                    else if (left > 0 && left <= 30) list.Add(Tuple.Create(dd.Name + "까지 " + left + "일!", "기대된다!", "clap"));
+                }
+            if (now.DayOfWeek == DayOfWeek.Friday) list.Add(Tuple.Create("금요일이다!", "주말에 뭐 하지?", "cheer"));
+            if (now.DayOfWeek == DayOfWeek.Monday) list.Add(Tuple.Create("월요일이야…", "같이 힘내자!", "thumb"));
             double h = now.Hour + now.Minute / 60.0;
             if (h >= 11.5 && h < 13.5) list.Add(Tuple.Create("점심 뭐 먹지?", "따끈한 국수!", "cheer"));
             if (h >= 18) list.Add(Tuple.Create("이제 퇴근할까?", "오늘도 고생했어!", "thumb"));
@@ -1651,7 +1807,7 @@ namespace PeekabooFriends
         bool snowOn, snowStarted;
         double ox, oy; // 창 안에서 친구 그림(160×160)이 놓인 자리 (눈이 켜지면 눈 내릴 자리만큼 비켜 앉음)
         Bubble bubble;
-        MenuItem playItem, seekItem, talkItem, snowItem, topItem, addItem, sendItem, closeItem, togetherItem, autoItem;
+        MenuItem addItem, sendItem, closeItem;
 
         const double W = 160, LINE = 150, HIDDEN = 168;
 
@@ -1660,7 +1816,7 @@ namespace PeekabooFriends
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
         [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
 
-        static double IdleSeconds()
+        public static double IdleSeconds()
         {
             var li = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO)) };
             if (!GetLastInputInfo(ref li)) return 0;
@@ -1741,6 +1897,7 @@ namespace PeekabooFriends
                 Overlay.Software(h);
             };
             Window.MouseLeftButtonDown += OnMouseDown;
+            Window.MouseEnter += delegate { OnHover(); };
 
             Window.LocationChanged += delegate { if (pressed && Slot.Snapped) SetMode(false); PlaceOverlays(); };
             Window.ContextMenu = BuildMenu();
@@ -1847,6 +2004,29 @@ namespace PeekabooFriends
         }
 
         public void HideBubbleNow() { if (bubble != null) bubble.HideNow(); }
+
+        // 쉬는 시간 알림 (말 걸기를 꺼 두었어도 직접 켠 알림이라 말풍선을 띄움)
+        public void Remind()
+        {
+            if (!Free) return;
+            sleeping = false;
+            Play("stretch", 4);
+            Party.MayTalk(0);
+            Say(Lines.BreakTime(), 6);
+        }
+
+        // 마우스를 올리면 가끔 쳐다보며 반응 (마우스 이벤트만 써서 따로 자원을 쓰지 않음)
+        DateTime lastHover = DateTime.MinValue;
+        void OnHover()
+        {
+            if (!Free || pressed || (DateTime.Now - lastHover).TotalSeconds < 20) return;
+            lastHover = DateTime.Now;
+            if (rand.Next(100) >= 70) return;
+            string[] gs = { "look", "wave", "giggle", "cheek" };
+            Play(gs[rand.Next(gs.Length)], 2.4);
+            string[] says = { "앗, 안녕!", "헤헤", "뭐 해요?", "놀아 줄 거예요?" };
+            if (cfg.Talk && rand.Next(100) < 30 && Party.MayTalk(30)) Say(says[rand.Next(says.Length)], 2.2);
+        }
 
         // 한 번 만든 제스처 그림은 다시 만들지 않고 꺼내 쓴다 (클릭할 때 끊김 방지)
         readonly Dictionary<string, Art> arts = new Dictionary<string, Art>();
@@ -2167,20 +2347,12 @@ namespace PeekabooFriends
             return mi;
         }
 
-        MenuItem Toggle(ItemsControl parent, string header, Action<bool> set)
-        {
-            return Item(parent, header, (s, e) => { set(((MenuItem)s).IsChecked); Party.Refresh(); cfg.Save(); }, true);
-        }
-
         ContextMenu BuildMenu()
         {
             var menu = new ContextMenu { FontFamily = Look.Soft, FontSize = 13.5 };
             menu.Opened += delegate
             {
-                playItem.IsChecked = cfg.Play; seekItem.IsChecked = cfg.HideSeek; talkItem.IsChecked = cfg.Talk;
                 if (closing) { menu.IsOpen = false; return; }
-                snowItem.IsChecked = cfg.Snow; topItem.IsChecked = cfg.Topmost; togetherItem.IsChecked = cfg.Together;
-                autoItem.IsChecked = AutoStart.Enabled;
                 foreach (var x in sizeItems) x.IsChecked = Math.Abs((double)x.Tag - cfg.Scale) < 0.01;
                 int n = Party.Figures.Count;
                 addItem.IsEnabled = n < Party.Max;
@@ -2223,17 +2395,8 @@ namespace PeekabooFriends
                 mi.Tag = value;
                 sizeItems.Add(mi);
             }
-            playItem = Toggle(menu, "가끔 혼자 놀기", v => cfg.Play = v);
-            talkItem = Toggle(menu, "가끔 말 걸기", v => cfg.Talk = v);
-            snowItem = Toggle(menu, "눈 내리기", v => cfg.Snow = v);
-            togetherItem = Toggle(menu, "친구끼리 놀기", v => cfg.Together = v);
-            seekItem = Toggle(menu, "가끔 숨바꼭질", v => cfg.HideSeek = v);
-            topItem = Toggle(menu, "항상 위에 표시", v => cfg.Topmost = v);
-            autoItem = Item(menu, "Windows 시작할 때 자동 실행", (s, e) =>
-            {
-                var mi = (MenuItem)s;
-                try { AutoStart.Set(mi.IsChecked); } catch { mi.IsChecked = AutoStart.Enabled; }
-            }, true, AutoStart.Enabled);
+            // 켜고 끄는 설정은 메뉴가 길어지지 않게 설정 창 하나로
+            Item(menu, "설정…", delegate { if (!closing) SettingsWindow.Open(cfg, null); });
             Item(menu, "작업표시줄로 돌아가기", delegate { SetMode(true); UpdatePosition(); PeekIn(null); Party.Save(); });
             menu.Items.Add(new Separator());
             sendItem = Item(menu, "이 친구만 보내기", delegate { Party.Send(this); });
@@ -2443,6 +2606,55 @@ namespace PeekabooFriends
                 }
             }
             sb.AppendLine("그림 " + total + "장 / 같음 " + same + " / 다름 " + diff);
+            File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));
+        }
+
+        // 확인용: D-day·만난 날·요일 말과 새 설정 값 저장/읽기 (날짜를 정해 놓고 계산)
+        public static void LinesTest(string outFile)
+        {
+            var sb = new StringBuilder();
+            int bad = 0;
+            Action<string, bool> check = (name, ok) => { if (!ok) bad++; sb.AppendLine((ok ? "맞음 " : "틀림(!) ") + name); };
+            var day = new DateTime(2026, 12, 2);
+            Func<string, int, bool, DDay> D = (n, offset, y) => new DDay { Name = n, Date = day.AddDays(offset), Yearly = y };
+            check("윤년 생일(2/29)은 평년엔 2/28", new DDay { Name = "x", Date = new DateTime(2024, 2, 29), Yearly = true }.DaysLeft(new DateTime(2027, 2, 27)) == 1);
+            check("한 번뿐인 날 29일 전", new DDay { Name = "x", Date = new DateTime(2026, 12, 31) }.DaysLeft(day) == 29);
+            check("한 번뿐인 날이 지나면 -1", new DDay { Name = "x", Date = new DateTime(2026, 12, 31) }.DaysLeft(new DateTime(2027, 1, 1)) == -1);
+            check("매년: 지난 뒤엔 내년 그날", new DDay { Name = "x", Date = new DateTime(2000, 12, 25), Yearly = true }.DaysLeft(new DateTime(2026, 12, 26)) == 364);
+
+            var c = new Settings();
+            c.DDays.Add(D("생일", 3, true)); c.DDays.Add(D("파티", 0, false));
+            var p = Lines.Personal(c, day, false);
+            check("D-3 말", p.Contains("생일까지 D-3!"));
+            check("오늘 말 (받침 없음)", p.Contains("오늘은 파티예요!"));
+            c.DDays.Clear(); c.DDays.Add(D("생일", 0, true));
+            check("오늘 말 (받침 있음)", Lines.Personal(c, day, true).Contains("오늘은 생일이에요!"));
+            c.DDays.Clear(); c.DDays.Add(D("여행", 40, false));
+            check("30일보다 멀면 조용히", Lines.Personal(c, day, false).Count == 0);
+            c.DDays.Clear();
+            c.Met = day.AddDays(-99);
+            check("만난 지 100일", Lines.Personal(c, day, true).Contains("우리 만난 지 100일이에요!"));
+            c.Met = day.AddYears(-1);
+            check("만난 지 1년", Lines.Personal(c, day, true).Contains("우리 만난 지 1년이에요!"));
+            c.Met = day.AddDays(-10);
+            check("평범한 날엔 조용히", Lines.Personal(c, day, true).Count == 0);
+
+            // 저장했다 다시 읽기 (시험용 폴더에서만)
+            if (Dev.Sandboxed)
+            {
+                var s = new Settings { Break = 60, Met = day };
+                s.Slots[0].Character = Catalog.Friends[0].Name;
+                s.DDays.Add(D("내 생일", 5, true)); s.DDays.Add(D("여행|가자", 9, false));
+                s.Save();
+                var r = Settings.Load();
+                check("쉬는 시간 간격 저장", r.Break == 60);
+                check("만난 날 저장", r.Met == day);
+                check("D-day 저장 (| 는 빼고)", r.DDays.Count == 2 && r.DDays[0].Name == "내 생일" && r.DDays[0].Yearly && r.DDays[1].Name == "여행가자" && r.DDays[1].Date == day.AddDays(9));
+                File.WriteAllText(System.IO.Path.Combine(Settings.Dir, "settings.ini"), "[PeekabooFriends]\nBreak=45\nMet=2999-01-01\nDDay=|2026-01-01|1\nDDay=a|2026-13-01|1\nDDay=b|2026-02-03|1\nDDay=c|2026-02-03\nDDay=d|2026-02-03\nDDay=e|2026-02-03\n", new UTF8Encoding(false));
+                r = Settings.Load();
+                check("이상한 값은 무시", r.Break == 0 && !r.Met.HasValue && r.DDays.Count == DDay.Max && r.DDays[0].Name == "b" && !r.ReadFailed);
+            }
+            sb.AppendLine("틀림 " + bad);
             File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));
         }
 
