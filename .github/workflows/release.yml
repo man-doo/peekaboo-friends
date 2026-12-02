@@ -34,6 +34,7 @@ jobs:
       - name: 빌드하고 테스트
         shell: pwsh
         run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
           powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1 -Out test-out
           if ($LASTEXITCODE -ne 0) { throw "테스트 실패: Summary 와 Artifacts 의 test-out 을 보세요" }
 

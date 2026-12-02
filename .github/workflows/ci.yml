@@ -24,6 +24,7 @@ jobs:
         shell: pwsh
         # 빌드는 Windows 기본 PowerShell 5.1 로 (exe 안에 넣는 글꼴 묶음이 .NET Framework 형식이어야 함)
         run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
           powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1 -Out test-out
           if ($LASTEXITCODE -ne 0) { throw "테스트 실패: Summary 와 Artifacts 의 test-out 을 보세요" }
       - name: 결과·화면 사진 보관

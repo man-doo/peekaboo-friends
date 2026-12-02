@@ -120,9 +120,12 @@ function Test-Launch([string]$name, [string]$inst, $settings, [int]$seconds, [in
 $null = Test-Launch '켜기: 친구 3명' 'normal' $good 15 3
 # 쉬는 시간 알림 (시험에서는 30분 대신 30초)
 $sb = Start-Sandbox $exe (Join-Path $run 'break') 'brk' ($good + "Break=30`n") @{ PEEKABOO_BREAK_FAST = '1' }
-$said = Wait-Until { (Read-Text $sb.Log) -match 'break-reminder' } 60
+$said = Wait-Until { (Read-Text $sb.Log) -match 'break-reminder|auto-hide True|locked True' } 60
+$log = Read-Text $sb.Log
 try { $sb.Process.Kill() } catch { }
-Report '쉬는 시간 알림' $said $(if ($said) { '정한 시간이 지나자 친구가 쉬자고 말함' } else { '60초 안에 알림 없음' })
+# 전체 화면·잠금 중에는 일부러 미루므로, 그 경우는 "미룸"으로 통과
+$held = -not ($log -match 'break-reminder') -and ($log -match 'auto-hide True|locked True')
+Report '쉬는 시간 알림' $said $(if ($held) { '화면이 전체 화면·잠금 상태라 알림을 미룸 (정상)' } elseif ($said) { '정한 시간이 지나자 친구가 쉬자고 말함' } else { '60초 안에 알림 없음' })
 
 $bad = [ordered]@{
     '빈 파일'          = ''

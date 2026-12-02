@@ -1,11 +1,14 @@
 ﻿# 테스트 공용 도구 (run-tests.ps1, monitors-test.ps1, real-update-test.ps1 에서 씀)
 
 $script:results = New-Object System.Collections.ArrayList
+if ($env:GITHUB_ACTIONS) { try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false) } catch { } }
 
 function Report([string]$name, [bool]$ok, [string]$detail) {
     [void]$script:results.Add([pscustomobject]@{ Name = $name; Ok = $ok; Detail = $detail })
     $mark = if ($ok) { '통과' } else { '실패' }
     Write-Host "[$mark] $name - $detail"
+    # GitHub Actions: 실패한 테스트는 실행 화면 맨 위에 바로 보이게 (로그인 없이도 보임)
+    if (-not $ok -and $env:GITHUB_ACTIONS) { Write-Host ("::error title=테스트 실패::" + (("$name - $detail") -replace "`r?`n", ' ')) }
 }
 
 function Write-Summary([string]$outDir, [string]$title) {
