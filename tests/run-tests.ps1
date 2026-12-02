@@ -118,8 +118,8 @@ function Test-Launch([string]$name, [string]$inst, $settings, [int]$seconds, [in
 }
 
 $null = Test-Launch '켜기: 친구 3명' 'normal' $good 15 3
-# 쉬는 시간 알림 (시험에서는 30분 대신 30초)
-$sb = Start-Sandbox $exe (Join-Path $run 'break') 'brk' ($good + "Break=30`n") @{ PEEKABOO_BREAK_FAST = '1' }
+# 쉬는 시간 알림 (시험에서는 30분 대신 30초. 입력 없는 테스트 PC 에서 친구가 잠들지 않게 혼자 놀기는 끔)
+$sb = Start-Sandbox $exe (Join-Path $run 'break') 'brk' ($good + "Break=30`nPlay=0`n") @{ PEEKABOO_BREAK_FAST = '1' }
 $said = Wait-Until { (Read-Text $sb.Log) -match 'break-reminder|auto-hide True|locked True' } 60
 $log = Read-Text $sb.Log
 try { $sb.Process.Kill() } catch { }
