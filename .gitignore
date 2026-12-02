@@ -14,3 +14,4 @@ backup/
 .vs/
 node_modules/
 *.zip
+test-out/

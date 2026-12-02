@@ -32,13 +32,30 @@ namespace PeekabooFriends
 
         class Release { public string Tag, Page, ExeUrl, ShaUrl, Notes; public Version Ver; }
 
-        public static Version Current { get { return new Version(Program.Version); } }
+        // 시험용 (PEEKABOO_DEV=1 일 때만):
+        //   PEEKABOO_UPDATE_API     최신 버전 정보를 받을 주소 (가짜 서버, 또는 GitHub 의 특정 태그 /releases/tags/v1.1)
+        //   PEEKABOO_UPDATE_DELAY   첫 확인까지 기다릴 초 (기본 45)
+        //   PEEKABOO_UPDATE_AUTO=1  묻지 않고 바로 업데이트, 안내 창 대신 기록(PEEKABOO_LOG)만
+        //   PEEKABOO_FAKE_VERSION   지금 버전을 이 숫자로 여김 (업데이트한 뒤 켜진 새 버전에는 적용 안 함)
+        public static Version Current
+        {
+            get
+            {
+                string fake = Dev.Get("PEEKABOO_FAKE_VERSION");
+                Version v;
+                if (fake != null && !Program.AfterUpdate && Version.TryParse(fake, out v)) return v;
+                return new Version(Program.Version);
+            }
+        }
+        static bool Auto { get { return Dev.Get("PEEKABOO_UPDATE_AUTO") == "1"; } }
 
         public static void Start(Settings settings)
         {
             cfg = settings;
             CleanupLeftovers();
-            timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
+            double delay;
+            if (!double.TryParse(Dev.Get("PEEKABOO_UPDATE_DELAY") ?? "45", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out delay) || delay < 1) delay = 45;
+            timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(delay) };
             timer.Tick += delegate
             {
                 timer.Interval = TimeSpan.FromHours(24);
@@ -77,8 +94,7 @@ namespace PeekabooFriends
             {
                 wc.Headers[HttpRequestHeader.Accept] = "application/vnd.github+json";
                 string api = "https://api.github.com/repos/" + Repo + "/releases/latest";
-                if (Environment.GetEnvironmentVariable("PEEKABOO_DEV") == "1" && Environment.GetEnvironmentVariable("PEEKABOO_UPDATE_API") != null)
-                    api = Environment.GetEnvironmentVariable("PEEKABOO_UPDATE_API"); // 확인용: 가짜 배포 정보로 시험
+                if (Dev.Get("PEEKABOO_UPDATE_API") != null) api = Dev.Get("PEEKABOO_UPDATE_API"); // 확인용
                 try { json = await wc.DownloadStringTaskAsync(api); }
                 catch (WebException ex)
                 {
@@ -119,8 +135,9 @@ namespace PeekabooFriends
             {
                 Release rel = null;
                 try { rel = await FetchLatest(); }
-                catch { if (manual) Info("업데이트를 확인하지 못했어요.\n인터넷 연결을 확인한 뒤 다시 해 주세요."); return; }
+                catch (Exception ex) { Dev.Log("update-check-failed " + ex.Message); if (manual) Info("업데이트를 확인하지 못했어요.\n인터넷 연결을 확인한 뒤 다시 해 주세요."); return; }
                 var cur = Current;
+                Dev.Log("update-check current=" + cur + " latest=" + (rel == null ? "-" : rel.Tag));
                 if (rel == null || rel.Ver <= new Version(cur.Major, cur.Minor, Math.Max(0, cur.Build)))
                 {
                     if (manual) Info("지금 쓰는 v" + Program.Version + " 이 가장 최신 버전이에요.");
@@ -184,6 +201,7 @@ namespace PeekabooFriends
                 if (File.Exists(old)) File.Delete(old);
                 File.Move(exe, old);       // 실행 중인 파일은 덮어쓸 수 없지만 이름은 바꿀 수 있다
                 File.Move(fresh, exe);
+                Dev.Log("update-swapped " + rel.Tag);
             }
             catch
             {
@@ -203,12 +221,14 @@ namespace PeekabooFriends
 
         static void Info(string text)
         {
+            if (Dev.LogPath != null) { Dev.Log("info " + text.Replace("\n", " ")); return; } // 시험 중에는 창 대신 기록
             MessageBox.Show(text, Program.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         // "새 버전이 있어요" 창: 지금 업데이트 / 나중에 / 이 버전 건너뛰기
         static string Ask(Release rel)
         {
+            if (Auto) { Dev.Log("update-ask " + rel.Tag + " → update"); return "update"; }
             string result = "later";
             var ink = new SolidColorBrush(Color.FromRgb(0x2E, 0x2A, 0x33));
             var sp = new StackPanel { Margin = new Thickness(24, 20, 24, 18) };

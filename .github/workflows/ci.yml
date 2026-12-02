@@ -1,0 +1,40 @@
+# 코드를 올릴 때마다: 빌드하고 자동 테스트 (결과와 화면 사진은 Actions 의 Artifacts 에)
+name: 빌드·테스트
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 빌드하고 테스트
+        shell: pwsh
+        # 빌드는 Windows 기본 PowerShell 5.1 로 (exe 안에 넣는 글꼴 묶음이 .NET Framework 형식이어야 함)
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1 -Out test-out
+          if ($LASTEXITCODE -ne 0) { throw "테스트 실패: Summary 와 Artifacts 의 test-out 을 보세요" }
+      - name: 결과·화면 사진 보관
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-out
+          path: |
+            test-out/summary.md
+            test-out/*.txt
+            test-out/shots/
+            test-out/run/**/log.txt
+            test-out/update/**/log.txt
+          retention-days: 14

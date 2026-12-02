@@ -2,10 +2,12 @@
 #   필요한 것: Windows 기본 .NET Framework 4 컴파일러(csc), Node.js(그림 미리 그리기용, 빌드할 때만)
 #   1) mdata.js 의 친구 정의를 friends.tsv.gz 로 묶는다 (그림은 앱 안의 Mochi.cs 가 그림)
 #   2) 아이콘 없이 한 번 빌드 → 그 exe 로 아이콘을 그린다
-#   3) 아이콘을 넣어 최종 빌드 → ..\PeekabooFriends.exe
+#   3) 아이콘을 넣어 최종 빌드 → ..\PeekabooFriends.exe (또는 -Out 경로)
+#   -Ref <파일> : mochi.js 로 그린 기준 그림도 적어 둔다 (테스트에서 Mochi.cs 와 비교)
+param([string]$Out = '', [string]$Ref = '')
 $ErrorActionPreference = 'Stop'
 $src = Split-Path -Parent $MyInvocation.MyCommand.Path
-$out = Join-Path (Split-Path -Parent $src) 'PeekabooFriends.exe'
+$out = if ($Out) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out) } else { Join-Path (Split-Path -Parent $src) 'PeekabooFriends.exe' }
 $obj = Join-Path $src 'obj'
 $fw  = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $wpf = Join-Path $fw 'WPF'
@@ -14,7 +16,7 @@ if (Test-Path $obj) { Remove-Item $obj -Recurse -Force }
 New-Item -ItemType Directory -Force $obj | Out-Null
 
 $data = Join-Path $obj 'friends.tsv.gz'
-node (Join-Path $src 'gen-data.js') $data
+if ($Ref) { node (Join-Path $src 'gen-data.js') $data ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Ref)) } else { node (Join-Path $src 'gen-data.js') $data }
 if ($LASTEXITCODE -ne 0) { throw '그림 데이터 만들기 실패' }
 
 # 글꼴(주아·고운돋움, OFL)은 WPF 가 pack://application 주소로 읽을 수 있게 .g.resources 로 묶는다

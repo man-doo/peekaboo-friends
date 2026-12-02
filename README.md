@@ -1,5 +1,7 @@
 # 빼꼼 친구들 (Peekaboo Friends)
 
+[![빌드·테스트](https://github.com/man-doo/peekaboo-friends/actions/workflows/ci.yml/badge.svg)](https://github.com/man-doo/peekaboo-friends/actions/workflows/ci.yml)
+
 작업표시줄 뒤에서 빼꼼 나타나는 말랑 찹쌀떡 친구들이에요. 🎄
 바탕화면에 두면 가끔 혼자 놀고, 말을 걸고, 친구끼리 인사하고, 크리스마스까지 며칠 남았는지 알려 줘요.
 
@@ -18,7 +20,7 @@
 ## 할 수 있는 것
 
 - 친구 105명 · 제스처 17가지 (만세, 하이파이브, 볼 콕, 쿨쿨 …)
-- 작업표시줄 뒤에서 빼꼼, 끌어서 아무 데나 두기, 크기 5단계
+- 작업표시줄 뒤에서 빼꼼, 끌어서 아무 데나 두기, 크기 5단계 (모니터가 여러 대면 각 모니터 작업표시줄에)
 - 한 번에 최대 5명, 가까이 있는 친구끼리 인사하고 이야기하기
 - 나만의 친구 만들기 (종류 · 색 · 모자 · 목도리 · 소품) 와 친구 코드로 주고받기
 - 눈 내리기, 말풍선(크리스마스 D-day 등), 3분 동안 가만히 있으면 쿨쿨
@@ -60,14 +62,35 @@ powershell -ExecutionPolicy Bypass -File src\build.ps1
 | `src/Custom.cs` | 친구 코드(PKB1-…) 만들기 · 읽기 |
 | `src/Tray.cs`, `src/Updater.cs` | 알림 영역 아이콘, 자동 업데이트 |
 
-## 새 버전 내기
+## 테스트
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File release.ps1 -Version 1.1 -Notes "바뀐 점"
+powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1        # 빌드 + 자동 테스트 (결과: test-out\summary.md)
+powershell -ExecutionPolicy Bypass -File tests\monitors-test.ps1    # 모니터 여러 대·배율 (모니터 달린 PC 에서)
 ```
 
-버전 숫자를 바꾸고 빌드한 뒤 `dist\`에 `PeekabooFriends.exe`와 `PeekabooFriends.exe.sha256`을 만들어요.
-이 두 파일을 같은 Release(태그 `v1.1`)에 올리면 쓰는 사람들 앱이 업데이트를 알려 줘요.
+- 그림 엔진 두 벌(mochi.js·Mochi.cs)이 1,733장 모두 똑같이 그리는지
+- 친구 코드 주고받기, 엉터리 입력 수천 개
+- 실제로 띄워 보기: 정상 설정, 망가진 설정 9가지 (꺼지지 않고, 친구가 화면 밖으로 사라지지 않는지)
+- 자동 업데이트 전 과정: 받기 → 지문 확인 → 바꿔 끼우기 → 다시 켜기, 지문이 틀린 파일 거부
+- 화면 사진 (`test-out\shots\`)
+
+시험용 앱은 따로 만든 폴더와 이름으로 띄워서, 평소 쓰는 친구들·설정·자동 실행은 건드리지 않아요.
+GitHub 에 올릴 때마다 Actions 에서도 똑같이 돌아요.
+
+## 새 버전 내기
+
+1. `release-notes\v1.1.md`에 바뀐 점을 적어요 (업데이트 창에 그대로 보여요).
+2. 버전을 올리고 테스트한 뒤 GitHub 에 올려요.
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File release.ps1 -Version 1.1
+   ```
+   GitHub Actions 가 다시 빌드·테스트하고 **미리 보기(pre-release)** Release 를 만들어요. 쓰는 사람들 앱에는 아직 안 보여요.
+3. 실제 인터넷으로 업데이트가 되는지 확인해요. 지금 사람들이 쓰는 버전을 GitHub 에서 받아, 미리 보기 버전으로 업데이트시켜 봐요.
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tests\real-update-test.ps1 -Tag v1.1
+   ```
+4. 다 통과하면 GitHub > Actions > **모두에게 배포** > Run workflow 에 `v1.1`. 이때부터 쓰는 사람들 앱이 하루 안에 알려 줘요.
 
 ## 글꼴
 

@@ -48,15 +48,18 @@ namespace PeekabooFriends
         public const string AppName = "빼꼼 친구들";
         public const string Version = "1.0";      // 고르기 창 구석·도움말에 보임
         public const string MadeBy = "liger";
+        public static bool AfterUpdate; // 업데이트로 방금 바뀐 새 버전이 켜지는 중
 
         [STAThread]
         static int Main(string[] args)
         {
             try
             {
-                bool afterUpdate = args.Contains("--after-update"); // 업데이트로 방금 바뀐 새 버전이 켜지는 중
-                bool dev = Environment.GetEnvironmentVariable("PEEKABOO_DEV") == "1"; // 빌드·확인용 옵션은 이 표시가 있을 때만
+                bool afterUpdate = AfterUpdate = args.Contains("--after-update");
+                bool dev = Dev.On; // 빌드·확인용 옵션은 이 표시가 있을 때만
                 if (!dev) args = new string[0];
+                if (args.Length == 3 && args[0] == "--parity") { Tools.Parity(args[1], args[2]); return 0; }
+                if (args.Length == 2 && args[0] == "--screens") { File.WriteAllText(args[1], Screens.Describe(), new UTF8Encoding(false)); return 0; }
                 if (args.Length == 2 && args[0] == "--icon") { Tools.MakeIcon(args[1]); return 0; }
                 if (args.Length == 2 && args[0] == "--sheet") { Tools.MakeSheet(args[1]); return 0; }
                 if (args.Length == 2 && args[0] == "--gestures") { Tools.MakeGestureSheet(args[1]); return 0; }
@@ -71,7 +74,7 @@ namespace PeekabooFriends
                 if (args.Length == 2 && args[0] == "--license-test") { var la = new Application(); string outp = args[1]; la.DispatcherUnhandledException += (s, e) => { File.WriteAllText(outp, "예외: " + e.Exception); e.Handled = true; la.Shutdown(); }; Picker.LicenseTest(outp); return 0; }
 
                 bool createdNew;
-                using (var mutex = new Mutex(true, @"Local\PeekabooFriendsFigure", out createdNew))
+                using (var mutex = new Mutex(true, @"Local\PeekabooFriendsFigure" + Dev.Instance, out createdNew))
                 {
                     if (!createdNew && afterUpdate)
                     {
@@ -80,7 +83,8 @@ namespace PeekabooFriends
                     }
                     if (!createdNew)
                     {
-                        try { EventWaitHandle ev; if (EventWaitHandle.TryOpenExisting(@"Local\PeekabooFriendsShow", out ev)) { ev.Set(); ev.Dispose(); } } catch { }
+                        try { EventWaitHandle ev; if (EventWaitHandle.TryOpenExisting(@"Local\PeekabooFriendsShow" + Dev.Instance, out ev)) { ev.Set(); ev.Dispose(); } } catch { }
+                        Dev.Log("already-running");
                         return 0;
                     }
                     var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -90,13 +94,15 @@ namespace PeekabooFriends
                     {
                         e.Handled = true;
                         if (dev) { try { File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "peekaboo-error.txt"), DateTime.Now + " " + e.Exception + "\n"); } catch { } }
+                        Dev.Log("crash " + e.Exception.ToString().Replace("\r", "").Replace("\n", " | "));
                         if (crashing) return; // 오류 창은 한 번만
                         crashing = true;
                         bool loggingOff = Party.Exiting;
                         Party.Exiting = true;
-                        if (!loggingOff) MessageBox.Show("문제가 생겨서 " + Program.AppName + "을 닫을게요.\n\n" + e.Exception.Message, AppName);
+                        if (!loggingOff && Dev.LogPath == null) MessageBox.Show("문제가 생겨서 " + Program.AppName + "을 닫을게요.\n\n" + e.Exception.Message, AppName);
                         app.Shutdown();
                     };
+                    Dev.Log("start v" + Version + (afterUpdate ? " after-update" : ""));
 
                     var cfg = Settings.Load();
                     Catalog.LoadCustoms(cfg);
@@ -120,7 +126,7 @@ namespace PeekabooFriends
                     Party.StartWatch();
                     Updater.Start(cfg);
                     if (afterUpdate) Tray.Notify("v" + Version + " 으로 업데이트했어요!");
-                    var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\PeekabooFriendsShow");
+                    var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\PeekabooFriendsShow" + Dev.Instance);
                     var listener = new Thread(() =>
                     {
                         while (true)
@@ -130,15 +136,83 @@ namespace PeekabooFriends
                             catch { return; }
                         }
                     }) { IsBackground = true };
-                    listener.Start();                    app.Run();
+                    listener.Start();
+                    app.Run();
                 }
                 return 0;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(AppName + "을 띄우지 못했어요.\n\n" + ex.Message, AppName);
+                Dev.Log("start-failed " + ex.ToString().Replace("\r", "").Replace("\n", " | "));
+                if (Dev.LogPath == null) MessageBox.Show(AppName + "을 띄우지 못했어요.\n\n" + ex.Message, AppName);
                 return 1;
             }
+        }
+    }
+
+    // ── 확인·자동 테스트용 설정 ──────────────────────────────────────────
+    // 환경 변수 PEEKABOO_DEV=1 일 때만 읽는다. 보통 사용자에게는 아무 영향이 없다.
+    //   PEEKABOO_DATA      설정 폴더를 바꿈 (실제 설정·자동 실행 바로가기를 건드리지 않는 시험용 공간)
+    //   PEEKABOO_INSTANCE  같은 PC에서 시험용 앱을 따로 띄우기 (이미 켜진 앱과 겹치지 않게)
+    //   PEEKABOO_LOG       시작·오류·업데이트 과정을 파일에 적음 (이때는 오류 창 대신 기록만)
+    //   PEEKABOO_UPDATE_*  업데이트 시험 (Updater.cs)
+    static class Dev
+    {
+        public static readonly bool On = Environment.GetEnvironmentVariable("PEEKABOO_DEV") == "1";
+        public static string Get(string name)
+        {
+            if (!On) return null;
+            string v = Environment.GetEnvironmentVariable(name);
+            return string.IsNullOrEmpty(v) ? null : v;
+        }
+        public static string DataDir { get { return Get("PEEKABOO_DATA"); } }
+        public static bool Sandboxed { get { return DataDir != null; } }
+        public static string Instance { get { return Regex.Replace(Get("PEEKABOO_INSTANCE") ?? "", "[^A-Za-z0-9]", ""); } }
+        public static string LogPath { get { return Get("PEEKABOO_LOG"); } }
+        public static void Log(string msg)
+        {
+            string p = LogPath;
+            if (p == null) return;
+            try { File.AppendAllText(p, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [" + System.Diagnostics.Process.GetCurrentProcess().Id + "] " + msg + "\n", new UTF8Encoding(false)); } catch { }
+        }
+    }
+
+    // ── 모니터 ──────────────────────────────────────────────────────────
+    // 친구가 있는 모니터의 작업 영역을 쓴다 (Windows 11 은 모니터마다 아래쪽에 작업표시줄).
+    // 좌표는 WPF 단위(DIP). 배율이 다른 모니터도 Windows 가 이 단위로 맞춰 준다.
+    static class Screens
+    {
+        static readonly double Dpi = GetSysDpi();
+        static double GetSysDpi()
+        {
+            try { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return Math.Max(1, g.DpiX / 96.0); }
+            catch { return 1; }
+        }
+
+        // 그 점이 들어 있는 모니터, 어느 모니터에도 없으면 가장 가까운 모니터
+        static System.Windows.Forms.Screen At(double x, double y)
+        {
+            if (double.IsNaN(x) || double.IsNaN(y) || Math.Abs(x) > 1e6 || Math.Abs(y) > 1e6) return System.Windows.Forms.Screen.PrimaryScreen;
+            return System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)Math.Round(x * Dpi), (int)Math.Round(y * Dpi)));
+        }
+        static Rect Dip(System.Drawing.Rectangle r) { return new Rect(r.Left / Dpi, r.Top / Dpi, r.Width / Dpi, r.Height / Dpi); }
+
+        public static Rect WorkAt(double x, double y) { return Dip(At(x, y).WorkingArea); }
+        public static Rect BoundsAt(double x, double y) { return Dip(At(x, y).Bounds); }
+        public static bool IsPrimaryAt(double x, double y) { return At(x, y).Primary; }
+        public static Rect Home { get { return SystemParameters.WorkArea; } } // 주 모니터 (처음 자리·모두 불러오기)
+
+        // 확인용 (--screens): 앱이 보는 모니터 목록. 한 줄에 "주모니터 전체(L T R B) 작업영역(L T R B)" (DIP)
+        public static string Describe()
+        {
+            var ci = CultureInfo.InvariantCulture;
+            var sb = new StringBuilder("dpi " + Dpi.ToString(ci) + "\n");
+            foreach (var s in System.Windows.Forms.Screen.AllScreens)
+            {
+                Rect b = Dip(s.Bounds), w = Dip(s.WorkingArea);
+                sb.AppendLine(string.Format(ci, "screen {0} {1} {2} {3} {4} {5} {6} {7} {8}", s.Primary ? 1 : 0, b.Left, b.Top, b.Right, b.Bottom, w.Left, w.Top, w.Right, w.Bottom));
+            }
+            return sb.ToString();
         }
     }
 
@@ -769,7 +843,7 @@ namespace PeekabooFriends
         public bool ReadFailed; // 설정 파일이 있는데 읽지 못함 → 이번에는 덮어쓰지 않는다 (내가 만든 친구 보호)
 
         // 설정은 사용자 폴더(%LOCALAPPDATA%\PeekabooFriends)에 둔다 → exe 옆에는 아무 파일도 생기지 않음
-        public static string Dir { get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PeekabooFriends"); } }
+        public static string Dir { get { return Dev.DataDir ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PeekabooFriends"); } }
         static string FilePath { get { return System.IO.Path.Combine(Dir, "settings.ini"); } }
         static string OldPath { get { return System.IO.Path.ChangeExtension(Assembly.GetExecutingAssembly().Location, ".ini"); } } // 예전 버전 위치
 
@@ -794,7 +868,7 @@ namespace PeekabooFriends
                 if (!File.Exists(path))
                 {
                     // 예전 설정은 우리 파일이 맞을 때만 옮긴다 (exe 이름을 바꿔 다른 프로그램의 .ini 와 겹쳐도 건드리지 않음)
-                    if (!IsOurs(OldPath)) return s;
+                    if (Dev.Sandboxed || !IsOurs(OldPath)) return s;
                     path = OldPath; migrate = true;
                 }
                 string[] all = null;
@@ -879,8 +953,9 @@ namespace PeekabooFriends
     static class AutoStart
     {
         static string LnkPath { get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), Program.AppName + ".lnk"); } }
-        public static bool Enabled { get { return File.Exists(LnkPath); } }
-        public static void Set(bool on) { if (on) Write(LnkPath); else if (File.Exists(LnkPath)) File.Delete(LnkPath); }
+        // 시험용 공간(PEEKABOO_DATA)에서는 진짜 시작프로그램 바로가기를 건드리지 않는다
+        public static bool Enabled { get { return !Dev.Sandboxed && File.Exists(LnkPath); } }
+        public static void Set(bool on) { if (Dev.Sandboxed) return; if (on) Write(LnkPath); else if (File.Exists(LnkPath)) File.Delete(LnkPath); }
         public static void Refresh() { try { if (Enabled) Write(LnkPath); } catch { } }
 
         static void Write(string path)
@@ -986,7 +1061,7 @@ namespace PeekabooFriends
                 bool l = e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock || e.Reason == Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect || e.Reason == Microsoft.Win32.SessionSwitchReason.RemoteDisconnect;
                 bool u = e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock || e.Reason == Microsoft.Win32.SessionSwitchReason.ConsoleConnect || e.Reason == Microsoft.Win32.SessionSwitchReason.RemoteConnect;
                 if (!l && !u) return;
-                Application.Current.Dispatcher.BeginInvoke(new Action(() => { locked = l; Apply(); }));
+                Application.Current.Dispatcher.BeginInvoke(new Action(() => { locked = l; Apply(); Dev.Log("locked " + l); }));
             };
             // 발표(슬라이드 쇼)·전체 화면 영상·게임 중에는 잠깐 숨었다가 끝나면 다시 나온다
             watchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -995,22 +1070,22 @@ namespace PeekabooFriends
                 int st;
                 bool busy = false;
                 try { if (SHQueryUserNotificationState(out st) == 0) busy = st == 2 || st == 3 || st == 4; } catch { }
-                if (busy != lastBusy) { lastBusy = busy; autoHidden = busy; Apply(); } // 바뀔 때만 따라감
+                if (busy != lastBusy) { lastBusy = busy; autoHidden = busy; Apply(); Dev.Log("auto-hide " + busy); } // 바뀔 때만 따라감
             };
             watchTimer.Start();
         }
 
-        // 다른 모니터나 화면 구석에 간 친구까지 모두 작업표시줄 위로 데려온다 (겹치지 않게)
+        // 다른 모니터나 화면 구석에 간 친구까지 모두 주 모니터 작업표시줄 위로 데려온다 (겹치지 않게)
         public static void BringAllHome()
         {
             Hidden = false; autoHidden = false; locked = false;
-            Rect wa = SystemParameters.WorkArea;
+            Rect wa = Screens.Home;
             var placed = new List<double>();
             foreach (var f in Figures.OrderByDescending(x => x.FigLeft))
             {
                 double w = 160 * f.Scale;
                 double? left = null;
-                bool inside = f.FigLeft >= wa.Left && f.FigLeft <= wa.Right - w;
+                bool inside = f.FigLeft >= wa.Left && f.FigLeft <= wa.Right - w && Screens.IsPrimaryAt(f.FigLeft + w / 2, f.FigTop + 80 * f.Scale);
                 if (!inside || placed.Any(x => Math.Abs(x - f.FigLeft) < w * 0.8))
                 {
                     for (double x = wa.Right - w - 140; x >= wa.Left; x -= w + 6)
@@ -1521,10 +1596,9 @@ namespace PeekabooFriends
             if (!Visible || anchor == null) return;
             var p = anchor();
             var ds = body.DesiredSize;
-            double vl = SystemParameters.VirtualScreenLeft, vt = SystemParameters.VirtualScreenTop;
-            double vr = vl + SystemParameters.VirtualScreenWidth;
-            double left = Math.Max(vl, Math.Min(p.X - ds.Width / 2, vr - ds.Width));
-            double top = Math.Max(vt, p.Y - (ds.Height - 8)); // 꼬리 끝이 친구 머리 위에 오도록
+            Rect mb = Screens.BoundsAt(p.X, p.Y + 4); // 친구 머리가 있는 모니터 안에서만 (두 화면에 걸쳐 잘리지 않게)
+            double left = Math.Max(mb.Left, Math.Min(p.X - ds.Width / 2, mb.Right - ds.Width));
+            double top = Math.Max(mb.Top, p.Y - (ds.Height - 8)); // 꼬리 끝이 친구 머리 위에 오도록
             Overlay.MoveTo(Win, left, top);
         }
 
@@ -1702,6 +1776,7 @@ namespace PeekabooFriends
                     if (cfg.Talk && Party.MayTalk(intro ? 0 : 20)) SayLater(intro ? Lines.Intro(friend.Name) : Lines.Greeting(), 0.3);
                 });
                 foreach (var t in new[] { posTimer, seekTimer, playTimer, idleTimer, talkTimer }) t.Start();
+                TestDrop();
                 if (Perf.Out != null && Party.Figures[0] == this)
                 {
                     var ids = Catalog.Gestures.Select(x => x.Id).Where(friend.Has).ToList();
@@ -1735,7 +1810,7 @@ namespace PeekabooFriends
             if (closing || !ready) return;
             if (!Window.IsVisible) Window.Show();
             SetMode(true);
-            if (left.HasValue) SetFig(left.Value, FigTop);
+            SetFig(left ?? FigLeft, Screens.Home.Bottom - LINE * S); // 주 모니터 작업표시줄 줄에 세운다
             UpdatePosition();
             PeekIn(null);
         }
@@ -1977,33 +2052,36 @@ namespace PeekabooFriends
             frame.Clip = snap ? clipTaskbar : null;
         }
 
+        // 2초마다도 불려서, 모니터를 떼어 내거나 해상도·배율이 바뀌면 알아서 보이는 자리로 옮겨 간다
         void UpdatePosition()
         {
-            Rect wa = SystemParameters.WorkArea;
+            Rect home = Screens.Home;
             double s = S, w = W * s;
-            double left = FigLeft, top;
-            if (double.IsNaN(left)) left = wa.Right - w - 140;
+            double left = FigLeft, top = FigTop;
+            if (double.IsNaN(left)) left = home.Right - w - 140;
             if (Slot.Snapped)
             {
+                // 친구가 서 있는 모니터의 작업표시줄 위 (그 모니터가 없어졌으면 가장 가까운 모니터)
+                Rect wa = Screens.WorkAt(left + w / 2, double.IsNaN(top) ? home.Bottom - 2 : top + LINE * s - 2);
                 left = Math.Max(wa.Left, Math.Min(left, wa.Right - w));
                 top = wa.Bottom - LINE * s;
             }
             else
             {
-                double vl = SystemParameters.VirtualScreenLeft, vt = SystemParameters.VirtualScreenTop;
-                double vr = vl + SystemParameters.VirtualScreenWidth, vb = vt + SystemParameters.VirtualScreenHeight;
-                top = FigTop;
-                if (double.IsNaN(top)) top = wa.Bottom - 300 * s;
-                left = Math.Max(vl, Math.Min(left, vr - w));
-                top = Math.Max(vt - 20 * s, Math.Min(top, vb - W * s));
+                if (double.IsNaN(top)) top = home.Bottom - 300 * s;
+                // 모니터 사이 빈 곳이나 떼어 낸 모니터에 남지 않게, 가장 가까운 모니터 안으로
+                Rect mb = Screens.BoundsAt(left + w / 2, top + W * s / 2);
+                left = Math.Max(mb.Left, Math.Min(left, mb.Right - w));
+                top = Math.Max(mb.Top - 20 * s, Math.Min(top, mb.Bottom - W * s));
             }
             SetFig(left, top);
         }
 
+        // 놓은 자리가 그 모니터의 작업표시줄 근처면 붙는다
         void ResolveDrop()
         {
-            Rect wa = SystemParameters.WorkArea;
             double line = FigTop + LINE * S, cx = FigLeft + W / 2 * S;
+            Rect wa = Screens.WorkAt(cx, line - 2);
             SetMode(cx >= wa.Left && cx <= wa.Right && line >= wa.Bottom - 70);
             UpdatePosition();
         }
@@ -2014,6 +2092,25 @@ namespace PeekabooFriends
             if (!double.IsNaN(Window.Top)) Slot.Top = FigTop;
         }
 
+        // 확인용 (PEEKABOO_TEST_DROP="이름|x|y"): 그 친구를 마우스로 끌어 (x,y)에 놓은 것처럼 (테스트용 PC 에서 마우스 없이)
+        void TestDrop()
+        {
+            var spec = (Dev.Get("PEEKABOO_TEST_DROP") ?? "").Split('|');
+            double x, y;
+            if (spec.Length != 3 || spec[0] != friend.Name || !double.TryParse(spec[1], NumberStyles.Float, CultureInfo.InvariantCulture, out x) || !double.TryParse(spec[2], NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+            t.Tick += delegate
+            {
+                t.Stop();
+                SetMode(false);
+                SetFig(x, y);
+                ResolveDrop();
+                Party.Save();
+                Dev.Log("test-drop " + friend.Name + " snapped=" + Slot.Snapped);
+            };
+            t.Start();
+        }
+
         void OnMouseDown(object sender, MouseButtonEventArgs e)
         {
             pressed = true;
@@ -2021,6 +2118,7 @@ namespace PeekabooFriends
             bool wasSnapped = Slot.Snapped;
             try { Window.DragMove(); } catch (InvalidOperationException) { }
             pressed = false;
+            Dev.Log("mouse " + friend.Name + " moved " + Math.Round(Math.Abs(Window.Left - x0) + Math.Abs(Window.Top - y0)));
             if (Math.Abs(Window.Left - x0) + Math.Abs(Window.Top - y0) < 4)
             {
                 SetMode(wasSnapped);
@@ -2040,7 +2138,8 @@ namespace PeekabooFriends
             var names = Picker.ShowMany(cfg, Party.RandomOther(), Party.Max - Party.Figures.Count);
             Party.Refresh();
             if (names == null || closing || !Party.Figures.Contains(this)) return;
-            Rect wa = SystemParameters.WorkArea;
+            // 지금 친구가 있는 모니터의 작업표시줄에 세운다
+            Rect wa = Screens.WorkAt(FigLeft + W / 2 * S, FigTop + LINE * S - 2);
             double w = W * cfg.Scale, step = w + 6;
             foreach (var name in names)
             {
@@ -2050,10 +2149,10 @@ namespace PeekabooFriends
                 {
                     double x = FigLeft + (k % 2 == 1 ? -1 : 1) * ((k + 1) / 2) * step;
                     if (x < wa.Left || x + w > wa.Right) continue;
-                    if (Party.Figures.Any(o => o.Slot.Snapped && Math.Abs(o.FigLeft - x) < w * 0.8)) continue;
+                    if (Party.Figures.Any(o => o.Slot.Snapped && Math.Abs(o.FigLeft - x) < w * 0.8 && Math.Abs(o.FigTop + LINE * S - wa.Bottom) < 8)) continue; // 같은 작업표시줄의 친구만
                     spot = x;
                 }
-                Party.Add(new Slot { Character = name, Left = spot ?? FigLeft, Snapped = true }, true);
+                Party.Add(new Slot { Character = name, Left = spot ?? FigLeft, Top = FigTop, Snapped = true }, true);
             }
             Party.Save();
         }
@@ -2304,6 +2403,47 @@ namespace PeekabooFriends
                 panel.Children.Add(body);
             }
             SavePng(panel, 1000, 330, png);
+        }
+
+        // 확인용: 그림 엔진 두 벌(mochi.js 원본, Mochi.cs 포팅)이 글자 하나까지 같은 그림을 그리는지
+        //   refFile = node gen-data.js <out> <refFile> 로 만든 기준 그림
+        public static void Parity(string refFile, string outFile)
+        {
+            var defs = new Dictionary<string, Dictionary<string, string>>();
+            int total = 0, same = 0, diff = 0;
+            var sb = new StringBuilder();
+            foreach (var line in File.ReadLines(refFile, new UTF8Encoding(false)))
+            {
+                if (line.Length == 0) continue;
+                var p = line.Split('\t');
+                if (p[0] == "D")
+                {
+                    var d = new Dictionary<string, string>();
+                    if (p.Length > 2 && p[2].Length > 0)
+                        foreach (var kv in p[2].Split('&'))
+                        {
+                            int eq = kv.IndexOf('=');
+                            d[kv.Substring(0, eq)] = Uri.UnescapeDataString(kv.Substring(eq + 1));
+                        }
+                    defs[p[1]] = d;
+                    continue;
+                }
+                if (p[0] != "S" || p.Length < 4) continue;
+                total++;
+                string got;
+                try { got = Mochi.Render(defs[p[1]], p[2], "u"); }
+                catch (Exception ex) { got = "예외 " + ex.GetType().Name; }
+                if (got == p[3]) { same++; continue; }
+                diff++;
+                if (diff <= 5)
+                {
+                    int i = 0;
+                    while (i < got.Length && i < p[3].Length && got[i] == p[3][i]) i++;
+                    sb.AppendLine("다름: 친구 " + p[1] + " " + p[2] + " @" + i + "  js=" + p[3].Substring(i, Math.Min(60, p[3].Length - i)) + "  cs=" + got.Substring(i, Math.Min(60, got.Length - i)));
+                }
+            }
+            sb.AppendLine("그림 " + total + "장 / 같음 " + same + " / 다름 " + diff);
+            File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));
         }
 
         // 확인용: 친구 코드로 내보냈다 다시 읽어도 같은 그림이 나오는지, 이상한 코드는 막는지

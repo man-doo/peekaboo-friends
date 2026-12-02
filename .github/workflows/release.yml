@@ -1,0 +1,71 @@
+# 태그(v1.1 등)를 올리면: 버전 확인 → 빌드 → 자동 테스트 → "미리 보기(pre-release)" Release 만들기
+# 미리 보기 Release 는 사용자 앱의 업데이트 확인(releases/latest)에 보이지 않는다.
+# 실제 업데이트를 확인한 뒤 "모두에게 배포" 워크플로(promote.yml)로 정식 배포한다.
+name: 새 버전 만들기 (미리 보기)
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 태그와 소스의 버전이 같은지
+        shell: pwsh
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+(\.\d+)?$') { throw "태그는 v1.1 처럼 적어 주세요: $env:TAG" }
+          $src = [IO.File]::ReadAllText("$PWD\src\PeekabooFriends.cs")
+          $m = [regex]::Match($src, 'public const string Version = "([^"]+)"')
+          if ('v' + $m.Groups[1].Value -ne $env:TAG) { throw "태그 $env:TAG 와 소스 버전 v$($m.Groups[1].Value) 이 달라요" }
+          if (-not (Test-Path "release-notes\$env:TAG.md")) { throw "release-notes\$env:TAG.md (바뀐 점)이 없어요" }
+
+      - name: 빌드하고 테스트
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1 -Out test-out
+          if ($LASTEXITCODE -ne 0) { throw "테스트 실패: Summary 와 Artifacts 의 test-out 을 보세요" }
+
+      - name: 배포 파일 (exe + SHA-256 지문)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item test-out\app\PeekabooFriends.exe dist\PeekabooFriends.exe
+          $v = (Get-Item dist\PeekabooFriends.exe).VersionInfo.FileVersion
+          if (-not $v.StartsWith($env:TAG.Substring(1) + '.')) { throw "exe 버전 $v 이 $env:TAG 와 달라요" }
+          $h = (Get-FileHash dist\PeekabooFriends.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$PWD\dist\PeekabooFriends.exe.sha256", "$h  PeekabooFriends.exe`n")
+          "SHA-256: $h"
+
+      - name: 미리 보기 Release 만들기
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:TAG dist/PeekabooFriends.exe dist/PeekabooFriends.exe.sha256 --title $env:TAG --notes-file "release-notes/$env:TAG.md" --prerelease --verify-tag
+          if ($LASTEXITCODE -ne 0) { throw 'Release 만들기 실패' }
+          Add-Content $env:GITHUB_STEP_SUMMARY "미리 보기 Release $env:TAG 를 만들었어요. 사용자 앱에는 아직 안 보여요.`n`n1. 내 PC 에서 tests\real-update-test.ps1 -Tag $env:TAG 로 실제 업데이트 확인`n2. Actions > '모두에게 배포' 실행 (버전: $env:TAG)"
+
+      - name: 테스트 결과 보관
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-out
+          path: |
+            test-out/summary.md
+            test-out/*.txt
+            test-out/shots/
+            test-out/run/**/log.txt
+            test-out/update/**/log.txt
+          retention-days: 30

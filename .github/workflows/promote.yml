@@ -1,0 +1,35 @@
+# 미리 보기(pre-release)로 확인한 버전을 정식 배포로 바꾼다 → 사용자 앱이 하루 안에 "새 버전이 나왔어요!"
+# GitHub 웹: Actions > "모두에게 배포" > Run workflow > 버전(v1.1) 입력
+name: 모두에게 배포
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '정식으로 내보낼 버전 (예: v1.1)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 올린 파일이 온전한지 확인하고 정식 배포
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "버전은 v1.1 처럼 적어 주세요: $TAG"; exit 1; }
+          mkdir check && cd check
+          gh release download "$TAG" -R "$REPO" -p PeekabooFriends.exe -p PeekabooFriends.exe.sha256
+          want=$(head -c 64 PeekabooFriends.exe.sha256)
+          got=$(sha256sum PeekabooFriends.exe | head -c 64)
+          [ "$want" = "$got" ] || { echo "exe 와 지문 파일이 달라요"; exit 1; }
+          [ "$(head -c 2 PeekabooFriends.exe)" = "MZ" ] || { echo "exe 파일이 아니에요"; exit 1; }
+          gh release edit "$TAG" -R "$REPO" --prerelease=false --latest
+          echo "정식 배포: $TAG (지문 $got). 사용자 앱이 하루 안에 새 버전을 알려 줘요." >> "$GITHUB_STEP_SUMMARY"
