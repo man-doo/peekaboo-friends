@@ -89,7 +89,9 @@ try {
         $friendsBefore = $before
     } else {
         # v1.1 부터: 평소 친구들은 그대로 두고, 설정 복사본으로 시험용 앱을 따로 띄움
-        $copy = if (Test-Path $settingsFile) { [IO.File]::ReadAllBytes($settingsFile) } else { $null }
+        # 주의: $x = if (...) { 바이트 배열 } 처럼 쓰면 PowerShell 이 배열을 풀어서 byte[] 가 아니게 된다
+        $copy = $null
+        if (Test-Path $settingsFile) { $copy = [IO.File]::ReadAllBytes($settingsFile) }
         $sb = Start-Sandbox $exe $Out 'realupd' $copy @{ PEEKABOO_UPDATE_API = $Api; PEEKABOO_UPDATE_DELAY = '3'; PEEKABOO_UPDATE_AUTO = '1' }
         $log = $sb.Log
         $friendsBefore = Friend-Names $sb.Ini
