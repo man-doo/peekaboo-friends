@@ -164,6 +164,10 @@ namespace PeekabooFriends
                 };
                 w.ContentRendered += delegate { shot.Start(); };
                 w.MaxHeight = double.PositiveInfinity;
+                // 추가 줄도 채운 모습으로 (날짜 칸·매년 칩이 어떻게 보이는지)
+                ((TextBox)N("DDayName")).Text = "여행";
+                ((DatePicker)N("DDayDate")).SelectedDate = new DateTime(2027, 1, 20);
+                ((CheckBox)N("DDayYearly")).IsChecked = true;
             }
             w.ShowDialog();
         }

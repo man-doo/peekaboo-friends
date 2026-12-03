@@ -168,13 +168,14 @@
     </Style>
     <Style x:Key="Seg" TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="10,0"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="FontSize" Value="12.5"/>
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="b" Height="28" MinWidth="48" CornerRadius="8" Padding="10,0" Background="Transparent">
+            <Border x:Name="b" Height="28" MinWidth="44" CornerRadius="8" Padding="{TemplateBinding Padding}" Background="Transparent">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -445,18 +446,19 @@
                 <Border Height="1" Background="{StaticResource Line}" Margin="0,10,0,12"/>
                 <TextBlock Text="설정" FontSize="14" FontFamily="{DynamicResource Cute}" Foreground="{StaticResource Muted}" Margin="2,0,0,8"/>
                 <StackPanel Margin="2,0,0,12">
-                  <TextBlock Text="화면 크기" FontSize="14" FontFamily="{DynamicResource Cute}" Margin="0,0,0,6"/>
+                  <TextBlock Text="친구 크기" FontSize="14" FontFamily="{DynamicResource Cute}" Margin="0,0,0,6"/>
                   <Border HorizontalAlignment="Left" Background="#EEE8ED" CornerRadius="10" Padding="3">
                     <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="SizeXS" Style="{StaticResource Seg}" GroupName="size" Content="아주 작게"/>
-                      <RadioButton x:Name="SizeS" Style="{StaticResource Seg}" GroupName="size" Content="작게"/>
-                      <RadioButton x:Name="SizeM" Style="{StaticResource Seg}" GroupName="size" Content="보통"/>
-                      <RadioButton x:Name="SizeL" Style="{StaticResource Seg}" GroupName="size" Content="크게"/>
+                      <RadioButton x:Name="SizeXS" Style="{StaticResource Seg}" Padding="7,0" GroupName="size" Content="아주 작게"/>
+                      <RadioButton x:Name="SizeS" Style="{StaticResource Seg}" Padding="7,0" GroupName="size" Content="작게"/>
+                      <RadioButton x:Name="SizeM" Style="{StaticResource Seg}" Padding="7,0" GroupName="size" Content="보통"/>
+                      <RadioButton x:Name="SizeL" Style="{StaticResource Seg}" Padding="7,0" GroupName="size" Content="크게"/>
+                      <RadioButton x:Name="SizeXL" Style="{StaticResource Seg}" Padding="7,0" GroupName="size" Content="아주 크게"/>
                     </StackPanel>
                   </Border>
                 </StackPanel>
                 <CheckBox x:Name="TalkToggle" Style="{StaticResource Switch}" Margin="2,0,0,10">
-                  <StackPanel><TextBlock Text="가끔 말 걸기" FontSize="14" FontFamily="{DynamicResource Cute}"/><TextBlock Text="크리스마스 D-day, 물 마시기 같은 한마디를 해요" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel><TextBlock Text="가끔 말 걸기" FontSize="14" FontFamily="{DynamicResource Cute}"/><TextBlock Text="D-day, 물 마시기, 요일 인사 같은 한마디를 해요" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel>
                 </CheckBox>
                 <CheckBox x:Name="SnowToggle" Style="{StaticResource Switch}" Margin="2,0,0,10">
                   <StackPanel><TextBlock Text="눈 내리기" FontSize="14" FontFamily="{DynamicResource Cute}"/><TextBlock Text="친구 주변에 눈이 살살 내려요" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel>

@@ -49,7 +49,7 @@ namespace PeekabooFriends
             new[] { "여러 친구", "고르기 창의 '여러 명 함께 고르기'로 한 번에 5명까지 데려올 수 있어요.\n가까이 붙어 있는 친구끼리는 가끔 인사하고 이야기해요." },
             new[] { "나만의 친구", "왼쪽 아래 '＋ 나만의 친구 만들기'에서 종류·색·모자·소품을 골라 저장해요.\n'내가 만든 친구'에서 고르면 이름 아래에 고치기 · 친구 코드 복사 · 지우기가 있어요.\n지우기는 두 번 눌러야 지워지고, 화면에 나와 있는 친구는 먼저 우클릭 → '이 친구만 보내기'로 보낸 뒤 지울 수 있어요." },
             new[] { "친구 코드", "'친구 코드 복사'로 PKB1-로 시작하는 코드를 메신저로 보내 주세요.\n받은 사람은 '친구 코드 붙여넣기'에 넣으면 같은 친구를 데려올 수 있어요." },
-            new[] { "숨기기 · 발표할 때", "시계 옆 ^ 안의 아이콘을 누르면 '친구들 숨기기'와 '모두 작업표시줄로 불러오기'가 있어요.\n슬라이드 쇼나 전체 화면 영상 중에는 친구들이 알아서 숨었다가 끝나면 다시 나와요.\n숨겨 둔 채로 앱을 한 번 더 실행해도 다시 나와요." },
+            new[] { "숨기기 · 발표할 때", "시계 옆 ^ 안의 아이콘을 누르면 '친구들 숨기기', '모두 작업표시줄로 불러오기', '설정…'이 있어요.\n슬라이드 쇼나 전체 화면 영상 중에는 친구들이 알아서 숨었다가 끝나면 다시 나와요.\n숨겨 둔 채로 앱을 한 번 더 실행해도 다시 나와요." },
             new[] { "업데이트", "새 버전이 나오면 하루에 한 번 확인해서 먼저 물어봐요. 업데이트해도 친구와 설정은 그대로예요.\n아래 \"업데이트 확인\"으로 바로 확인할 수도 있어요." },
             new[] { "끄기 · 지우기", "친구 우클릭(또는 ^ 아이콘) → '닫기'로 꺼요.\n완전히 지우려면 설정에서 'Windows 시작할 때 자동 실행'을 끈 뒤, exe 파일과 %LOCALAPPDATA%\\PeekabooFriends 폴더를 지우면 돼요." },
         };
@@ -209,7 +209,7 @@ namespace PeekabooFriends
             var okBtn = (Button)N("OkBtn");
             var randomBtn = (Button)N("RandomBtn");
             var subtitle = (TextBlock)N("Subtitle");
-            var sizeXS = (RadioButton)N("SizeXS"); var sizeS = (RadioButton)N("SizeS"); var sizeM = (RadioButton)N("SizeM"); var sizeL = (RadioButton)N("SizeL");
+            var sizeXS = (RadioButton)N("SizeXS"); var sizeS = (RadioButton)N("SizeS"); var sizeM = (RadioButton)N("SizeM"); var sizeL = (RadioButton)N("SizeL"); var sizeXL = (RadioButton)N("SizeXL");
             var moreBtn = (Button)N("MoreSettings");
             var talk = (CheckBox)N("TalkToggle"); var snow = (CheckBox)N("SnowToggle"); var together = (CheckBox)N("TogetherToggle");
             ((Image)N("AppIcon")).Source = Tools.IconFrame(52);
@@ -652,15 +652,19 @@ namespace PeekabooFriends
             };
 
             // ── 크기·설정 ──
-            double[] widths = { 76, 96, 128, 160 };
-            Action<double> setSize = sc => { baseW = sc < 0.65 ? widths[0] : sc < 0.9 ? widths[1] : sc > 1.15 ? widths[3] : widths[2]; drawPreview(); };
+            // 크기 단계: 설정 창·친구 메뉴와 같은 5가지 (아주 작게 0.55 ~ 아주 크게 1.6)
+            double[] widths = { 76, 96, 128, 160, 184 };
+            Func<double, int> level = sc => sc < 0.65 ? 0 : sc < 0.9 ? 1 : sc <= 1.15 ? 2 : sc < 1.45 ? 3 : 4;
+            var sizeRadios = new[] { sizeXS, sizeS, sizeM, sizeL, sizeXL };
+            Action<double> setSize = sc => { baseW = widths[level(sc)]; drawPreview(); };
             double scale = cfg.Scale;
-            (scale < 0.65 ? sizeXS : scale < 0.9 ? sizeS : scale > 1.15 ? sizeL : sizeM).IsChecked = true;
+            sizeRadios[level(scale)].IsChecked = true;
             setSize(scale);
             sizeXS.Checked += delegate { scale = 0.55; setSize(scale); };
             sizeS.Checked += delegate { scale = 0.75; setSize(scale); };
             sizeM.Checked += delegate { scale = 1.0; setSize(scale); };
             sizeL.Checked += delegate { scale = 1.3; setSize(scale); };
+            sizeXL.Checked += delegate { scale = 1.6; setSize(scale); };
             talk.IsChecked = cfg.Talk;
             snow.IsChecked = cfg.Snow;
             together.IsChecked = cfg.Together;
@@ -670,9 +674,9 @@ namespace PeekabooFriends
                 cfg.Scale = scale; cfg.Talk = talk.IsChecked == true; cfg.Snow = snow.IsChecked == true; cfg.Together = together.IsChecked == true;
                 SettingsWindow.Open(cfg, w);
                 double newScale = cfg.Scale;
-                var rb = newScale < 0.65 ? sizeXS : newScale < 0.9 ? sizeS : newScale > 1.15 ? sizeL : sizeM;
+                var rb = sizeRadios[level(newScale)];
                 if (rb.IsChecked != true) rb.IsChecked = true;
-                scale = newScale; // "아주 크게"(1.6)처럼 고르기 창에 없는 크기도 그대로 둔다
+                scale = newScale;
                 setSize(scale);
                 talk.IsChecked = cfg.Talk; snow.IsChecked = cfg.Snow; together.IsChecked = cfg.Together;
             };

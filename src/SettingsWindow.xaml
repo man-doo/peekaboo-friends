@@ -92,6 +92,91 @@
         </Setter.Value>
       </Setter>
     </Style>
+
+    <!-- D-day 날짜 칸: Windows 기본 모양 대신 옆의 이름 칸과 같은 둥근 칸 + 달력 아이콘 -->
+    <Style x:Key="Date" TargetType="DatePicker">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DatePicker">
+            <Border x:Name="b" CornerRadius="10" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1">
+              <Grid x:Name="PART_Root">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <DatePickerTextBox x:Name="PART_TextBox" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Ink}">
+                  <DatePickerTextBox.Template>
+                    <ControlTemplate TargetType="DatePickerTextBox">
+                      <Grid>
+                        <TextBlock x:Name="hint" Text="날짜" Foreground="#B0A8B4" VerticalAlignment="Center" Margin="2,0,0,0" Visibility="Collapsed" IsHitTestVisible="False"/>
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+                      </Grid>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="Text" Value=""><Setter TargetName="hint" Property="Visibility" Value="Visible"/></Trigger>
+                        <Trigger Property="Text" Value="{x:Null}"><Setter TargetName="hint" Property="Visibility" Value="Visible"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </DatePickerTextBox.Template>
+                </DatePickerTextBox>
+                <Button x:Name="PART_Button" Grid.Column="1" Focusable="False" Cursor="Hand" ToolTip="달력에서 고르기">
+                  <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                      <Border x:Name="bg" Width="30" Height="28" Margin="0,0,2,0" CornerRadius="8" Background="Transparent">
+                        <Canvas Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center">
+                          <Rectangle Canvas.Left="1.5" Canvas.Top="3" Width="13" Height="11.5" RadiusX="2.5" RadiusY="2.5" Stroke="#6A6372" StrokeThickness="1.4"/>
+                          <Rectangle Canvas.Left="2.2" Canvas.Top="3.7" Width="11.6" Height="3" RadiusX="1.5" RadiusY="1.5" Fill="#E2586B"/>
+                          <Line X1="5" Y1="1.5" X2="5" Y2="4.5" Stroke="#6A6372" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                          <Line X1="11" Y1="1.5" X2="11" Y2="4.5" Stroke="#6A6372" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                          <Ellipse Canvas.Left="4.3" Canvas.Top="9" Width="2" Height="2" Fill="#6A6372"/>
+                          <Ellipse Canvas.Left="7.3" Canvas.Top="9" Width="2" Height="2" Fill="#6A6372"/>
+                          <Ellipse Canvas.Left="10.3" Canvas.Top="9" Width="2" Height="2" Fill="#6A6372"/>
+                        </Canvas>
+                      </Border>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="Background" Value="#F6F2F5"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Button.Template>
+                </Button>
+                <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" PlacementTarget="{Binding ElementName=b}" StaysOpen="False"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#6E8FD6"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 켜고 끄는 작은 칩 ("매년") -->
+    <Style x:Key="Chip" TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="b" Height="34" CornerRadius="10" Padding="11,0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Path x:Name="tick" Data="M 1,5 L 4.5,8.5 L 11,1.5" Stroke="{StaticResource Accent}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="12" Height="10" Margin="0,0,5,0" Visibility="Collapsed"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#F6F2F5"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="b" Property="Background" Value="#FDEEF0"/>
+                <Setter TargetName="b" Property="BorderBrush" Value="#F2B8C1"/>
+                <Setter TargetName="tick" Property="Visibility" Value="Visible"/>
+                <Setter Property="Foreground" Value="#C24A5C"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#6E8FD6"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
 
   <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -151,9 +236,9 @@
           <TextBlock x:Name="DDayHint" Text="예: 생일, 여행" Foreground="#B0A8B4" FontSize="13" VerticalAlignment="Center" Margin="11,0" IsHitTestVisible="False"/>
           <TextBox x:Name="DDayName" Background="Transparent" BorderThickness="0" FontSize="13" VerticalAlignment="Center" Margin="9,0" MaxLength="12"/>
         </Grid>
-        <DatePicker x:Name="DDayDate" Grid.Column="1" Width="128" Height="34" Margin="8,0,0,0" VerticalContentAlignment="Center" FontSize="13"/>
-        <CheckBox x:Name="DDayYearly" Grid.Column="2" Content="매년" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="13"/>
-        <Button x:Name="DDayAdd" Grid.Column="3" Style="{StaticResource Ghost}" Content="추가" Margin="10,0,0,0"/>
+        <DatePicker x:Name="DDayDate" Grid.Column="1" Style="{StaticResource Date}" Width="132" Height="34" Margin="8,0,0,0" SelectedDateFormat="Short"/>
+        <CheckBox x:Name="DDayYearly" Grid.Column="2" Style="{StaticResource Chip}" Content="매년" ToolTip="생일처럼 해마다 돌아오는 날" Margin="8,0,0,0"/>
+        <Button x:Name="DDayAdd" Grid.Column="3" Style="{StaticResource Ghost}" Content="추가" Margin="8,0,0,0"/>
       </Grid>
       <TextBlock x:Name="DDayMsg" Style="{StaticResource Desc}" Margin="0,6,0,0"/>
 

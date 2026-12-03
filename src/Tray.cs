@@ -143,6 +143,8 @@ namespace PeekabooFriends
             Add("다시 고르기…", Party.PutAllAway);
             addItem = Add("친구 더 데려오기…", () => { var f = Party.Figures.FirstOrDefault(); if (f != null) f.AddFriend(); });
             menu.Items.Add(new Separator());
+            // 친구들을 숨겨 둔 동안에도 설정을 바꿀 수 있게
+            Add("설정…", () => { if (Party.Cfg != null && !Party.Restarting && !Picker.Busy) SettingsWindow.Open(Party.Cfg, null); });
             Add("닫기", Party.CloseAll);
         }
 
