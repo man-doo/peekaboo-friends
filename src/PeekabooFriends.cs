@@ -66,6 +66,7 @@ namespace PeekabooFriends
                     var sc = new Settings { Break = 60 };
                     sc.Slots.Clear();
                     sc.DDays.Add(new DDay { Name = "내 생일", Date = DateTime.Today.AddDays(12), Yearly = true });
+                    sc.DDays.Add(new DDay { Name = "월급날", Date = DateTime.Today, Every = Repeat.Monthly, Day = 25, Move = Shift.Before });
                     SettingsWindow.Open(sc, null);
                     return 0;
                 }
@@ -846,13 +847,27 @@ namespace PeekabooFriends
         }
     }
 
-    // 나만의 D-day: 이름 · 날짜 · 매년 반복 (설정 파일에는 "DDay=이름|yyyy-MM-dd|1")
+    // 나만의 D-day: 이름 · 날짜 · 반복 (한 번 / 매년 / 매월 / 매주)
+    //   설정 파일: "DDay=이름|yyyy-MM-dd|반복|날|옮기기"
+    //     반복 0=한 번 1=매년 m=매월 w=매주 · 날: 매월이면 1~31 또는 L(말일), 매주면 요일 0(일)~6(토)
+    //     옮기기(매월만): b=주말·공휴일이면 앞 평일로, a=뒤 평일로, 0=그대로
+    //   매월·매주도 날짜 칸(만든 날)을 채워 두어, 예전 버전이 읽어도 망가지지 않는다
+    enum Repeat { Once, Yearly, Monthly, Weekly }
+    enum Shift { None, Before, After }
+
     class DDay
     {
-        public const int Max = 3;
+        public const int Max = 5;
         public string Name;
-        public DateTime Date;
-        public bool Yearly;
+        public DateTime Date;              // 한 번·매년: 그날 / 매월·매주: 만든 날
+        public Repeat Every;
+        public int Day;                    // 매월: 1~31, 0 = 말일
+        public DayOfWeek Weekday;          // 매주
+        public Shift Move;                 // 매월: 주말·공휴일이면 옮기기
+        public bool Yearly { get { return Every == Repeat.Yearly; } set { Every = value ? Repeat.Yearly : Repeat.Once; } }
+
+        // 며칠 전부터 알려 줄지: 매주는 전날부터, 매월은 7일 전부터, 나머지는 30일 전부터
+        public int Notice { get { return Every == Repeat.Weekly ? 1 : Every == Repeat.Monthly ? 7 : 30; } }
 
         public static string CleanName(string v)
         {
@@ -870,24 +885,167 @@ namespace PeekabooFriends
             if (p.Length < 2 || !DateTime.TryParseExact(p[1].Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) return null;
             string name = CleanName(p[0]);
             if (name.Length == 0) return null;
-            return new DDay { Name = name, Date = d.Date, Yearly = p.Length > 2 && p[2].Trim() == "1" };
+            var dd = new DDay { Name = name, Date = d.Date };
+            string r = p.Length > 2 ? p[2].Trim() : "0", x = p.Length > 3 ? p[3].Trim() : "", s = p.Length > 4 ? p[4].Trim() : "";
+            int n;
+            if (r == "1") dd.Every = Repeat.Yearly;
+            else if (r == "m")
+            {
+                if (x == "L") dd.Day = 0;
+                else if (int.TryParse(x, NumberStyles.None, CultureInfo.InvariantCulture, out n) && n >= 1 && n <= 31) dd.Day = n;
+                else return null;
+                dd.Every = Repeat.Monthly;
+                dd.Move = s == "a" ? Shift.After : s == "0" ? Shift.None : Shift.Before;
+            }
+            else if (r == "w")
+            {
+                if (!int.TryParse(x, NumberStyles.None, CultureInfo.InvariantCulture, out n) || n > 6) return null;
+                dd.Every = Repeat.Weekly;
+                dd.Weekday = (DayOfWeek)n;
+            }
+            return dd;
         }
 
-        public string Format() { return CleanName(Name) + "|" + Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "|" + (Yearly ? "1" : "0"); }
+        public string Format()
+        {
+            string head = CleanName(Name) + "|" + Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "|";
+            switch (Every)
+            {
+                case Repeat.Yearly: return head + "1";
+                case Repeat.Monthly: return head + "m|" + (Day == 0 ? "L" : Day.ToString(CultureInfo.InvariantCulture)) + "|" + (Move == Shift.After ? "a" : Move == Shift.None ? "0" : "b");
+                case Repeat.Weekly: return head + "w|" + ((int)Weekday).ToString(CultureInfo.InvariantCulture);
+                default: return head + "0";
+            }
+        }
 
-        // 오늘부터 며칠 남았는지 (지난 날이면 -1). 매년이면 올해 또는 내년 그날
-        public int DaysLeft(DateTime today)
+        // 오늘이나 그 뒤로 가장 가까운 그날 (지난 한 번뿐인 날이면 null)
+        public DateTime? Next(DateTime today)
         {
             today = today.Date;
-            DateTime next = Date;
-            if (Yearly)
+            switch (Every)
             {
-                next = Same(Date, today.Year);
-                if (next < today) next = Same(Date, today.Year + 1);
+                case Repeat.Yearly:
+                    {
+                        var next = Same(Date, today.Year);
+                        return next < today ? Same(Date, today.Year + 1) : next;
+                    }
+                case Repeat.Weekly:
+                    return today.AddDays(((int)Weekday - (int)today.DayOfWeek + 7) % 7);
+                case Repeat.Monthly:
+                    {
+                        // 앞뒤로 옮기면 그날이 다른 달로 넘어갈 수 있어서 지난달부터 두 달 뒤까지 본다
+                        DateTime? best = null;
+                        var first = new DateTime(today.Year, today.Month, 1);
+                        for (int k = -1; k <= 2; k++)
+                        {
+                            var m = first.AddMonths(k);
+                            int dim = DateTime.DaysInMonth(m.Year, m.Month);
+                            var day = Holidays.Adjust(new DateTime(m.Year, m.Month, Day == 0 ? dim : Math.Min(Day, dim)), Move);
+                            if (day >= today && (best == null || day < best.Value)) best = day;
+                        }
+                        return best;
+                    }
+                default:
+                    return Date < today ? (DateTime?)null : Date;
             }
-            return next < today ? -1 : (int)(next - today).TotalDays;
+        }
+
+        // 오늘부터 며칠 남았는지 (지난 날이면 -1)
+        public int DaysLeft(DateTime today)
+        {
+            var next = Next(today);
+            return next.HasValue ? (int)(next.Value - today.Date).TotalDays : -1;
         }
         static DateTime Same(DateTime d, int year) { return new DateTime(year, d.Month, Math.Min(d.Day, DateTime.DaysInMonth(year, d.Month))); } // 2월 29일은 28일로
+
+        static readonly string[] WeekNames = { "일", "월", "화", "수", "목", "금", "토" };
+        public static string WeekName(DayOfWeek d) { return WeekNames[(int)d]; }
+
+        // 설정 창에 보일 설명: "매월 25일 · 쉬는 날이면 앞 평일"
+        public string Describe()
+        {
+            var ko = CultureInfo.GetCultureInfo("ko-KR");
+            switch (Every)
+            {
+                case Repeat.Yearly: return "매년 " + Date.ToString("M월 d일", ko);
+                case Repeat.Weekly: return "매주 " + WeekName(Weekday) + "요일";
+                case Repeat.Monthly:
+                    return "매월 " + (Day == 0 ? "말일" : Day + "일") + (Move == Shift.Before ? " · 쉬는 날이면 앞 평일" : Move == Shift.After ? " · 쉬는 날이면 뒤 평일" : "");
+                default: return Date.ToString("yyyy년 M월 d일", ko);
+            }
+        }
+    }
+
+    // 우리나라 공휴일 (주말·공휴일 건너뛰기용). 날짜가 정해진 공휴일 + 설날·부처님오신날·추석(음력) + 대체공휴일.
+    // 선거일·임시공휴일처럼 그때그때 정하는 날은 미리 알 수 없어서 빠진다.
+    static class Holidays
+    {
+        static readonly Dictionary<int, HashSet<DateTime>> cache = new Dictionary<int, HashSet<DateTime>>();
+        static readonly KoreanLunisolarCalendar lunar = new KoreanLunisolarCalendar();
+
+        public static bool IsHoliday(DateTime d)
+        {
+            HashSet<DateTime> set;
+            lock (cache) { if (!cache.TryGetValue(d.Year, out set)) cache[d.Year] = set = Build(d.Year); }
+            return set.Contains(d.Date);
+        }
+        public static bool IsOff(DateTime d) { return d.DayOfWeek == DayOfWeek.Saturday || d.DayOfWeek == DayOfWeek.Sunday || IsHoliday(d); }
+
+        // 쉬는 날(주말·공휴일)이면 앞이나 뒤의 가장 가까운 평일로
+        public static DateTime Adjust(DateTime d, Shift s)
+        {
+            if (s == Shift.None) return d;
+            for (int i = 0; i < 20 && IsOff(d); i++) d = d.AddDays(s == Shift.Before ? -1 : 1);
+            return d;
+        }
+
+        // 음력 날짜 → 양력 (윤달이 있는 해는 그 뒤 달 번호가 하나씩 밀린다)
+        static DateTime? Lunar(int year, int month, int day)
+        {
+            try
+            {
+                int leap = lunar.GetLeapMonth(year);
+                int idx = leap > 0 && month >= leap ? month + 1 : month;
+                return lunar.ToDateTime(year, idx, day, 0, 0, 0, 0);
+            }
+            catch { return null; } // 계산할 수 있는 범위(2050년까지) 밖
+        }
+
+        static HashSet<DateTime> Build(int y)
+        {
+            // kind: 0 = 대체공휴일 없음(신정·현충일), 1 = 설날·추석(일요일·다른 공휴일과 겹치면), 2 = 토·일요일·다른 공휴일과 겹치면
+            var days = new List<Tuple<DateTime, int, int>>(); // 날짜, 종류, 연휴 묶음 번호(설날·추석)
+            Action<int, int, int> fixedDay = (m, d, kind) => days.Add(Tuple.Create(new DateTime(y, m, d), kind, 0));
+            fixedDay(1, 1, 0); fixedDay(3, 1, 2); fixedDay(5, 5, 2); fixedDay(6, 6, 0);
+            fixedDay(8, 15, 2); fixedDay(10, 3, 2); fixedDay(10, 9, 2); fixedDay(12, 25, 2);
+            var seol = Lunar(y, 1, 1);
+            if (seol.HasValue) for (int i = -1; i <= 1; i++) days.Add(Tuple.Create(seol.Value.AddDays(i), 1, 1));
+            var buddha = Lunar(y, 4, 8);
+            if (buddha.HasValue) days.Add(Tuple.Create(buddha.Value, 2, 0));
+            var chuseok = Lunar(y, 8, 15);
+            if (chuseok.HasValue) for (int i = -1; i <= 1; i++) days.Add(Tuple.Create(chuseok.Value.AddDays(i), 1, 2));
+
+            var set = new HashSet<DateTime>(days.Select(t => t.Item1));
+            // 대체공휴일: 겹친 날마다 하나씩, 그 날(설날·추석은 연휴 끝) 다음의 첫 평일
+            foreach (var g in days.GroupBy(t => t.Item1).OrderBy(g => g.Key))
+            {
+                var d = g.Key;
+                bool weekendOk = g.Any(t => t.Item2 == 2) && (d.DayOfWeek == DayOfWeek.Saturday || d.DayOfWeek == DayOfWeek.Sunday);
+                bool sunday = g.Any(t => t.Item2 == 1) && d.DayOfWeek == DayOfWeek.Sunday;
+                bool overlap = g.Count() >= 2 && g.Any(t => t.Item2 != 0);
+                if (!weekendOk && !sunday && !overlap) continue;
+                var from = d;
+                foreach (var t in g.Where(t => t.Item3 != 0))
+                {
+                    var end = days.Where(o => o.Item3 == t.Item3).Max(o => o.Item1);
+                    if (end > from) from = end;
+                }
+                var sub = from.AddDays(1);
+                while (sub.DayOfWeek == DayOfWeek.Saturday || sub.DayOfWeek == DayOfWeek.Sunday || set.Contains(sub)) sub = sub.AddDays(1);
+                if (sub.Year == y) set.Add(sub);
+            }
+            return set;
+        }
     }
 
     class Settings
@@ -1425,8 +1583,9 @@ namespace PeekabooFriends
             foreach (var dd in cfg.DDays)
             {
                 int left = dd.DaysLeft(d);
-                if (left == 0) { list.Add("오늘은 " + Josa(dd.Name, "이에요!", "예요!")); list.Add(dd.Name + " 축하해요!"); }
-                else if (!todayOnly && left > 0 && left <= 30)
+                bool repeats = dd.Every == Repeat.Monthly || dd.Every == Repeat.Weekly; // 월급날·분리수거날처럼 자주 오는 날은 '축하' 대신
+                if (left == 0) { list.Add("오늘은 " + Josa(dd.Name, "이에요!", "예요!")); list.Add(repeats ? "드디어 " + Josa(dd.Name, "이에요!", "예요!") : dd.Name + " 축하해요!"); }
+                else if (!todayOnly && left > 0 && left <= dd.Notice)
                 {
                     list.Add(dd.Name + "까지 D-" + left + "!");
                     if (left == 1) list.Add("내일이 " + Josa(dd.Name, "이에요!", "예요!"));
@@ -1524,8 +1683,8 @@ namespace PeekabooFriends
                 foreach (var dd in Party.Cfg.DDays)
                 {
                     int left = dd.DaysLeft(d);
-                    if (left == 0) list.Add(Tuple.Create("오늘 " + Josa(dd.Name, "이래!", "래!"), "축하해!", "cheer"));
-                    else if (left > 0 && left <= 30) list.Add(Tuple.Create(dd.Name + "까지 " + left + "일!", "기대된다!", "clap"));
+                    if (left == 0) list.Add(Tuple.Create("오늘 " + Josa(dd.Name, "이래!", "래!"), dd.Every == Repeat.Monthly || dd.Every == Repeat.Weekly ? "잊지 말자!" : "축하해!", "cheer"));
+                    else if (left > 0 && left <= dd.Notice) list.Add(Tuple.Create(dd.Name + "까지 " + left + "일!", "기대된다!", "clap"));
                 }
             if (now.DayOfWeek == DayOfWeek.Friday) list.Add(Tuple.Create("금요일이다!", "주말에 뭐 하지?", "cheer"));
             if (now.DayOfWeek == DayOfWeek.Monday) list.Add(Tuple.Create("월요일이야…", "같이 힘내자!", "thumb"));
@@ -2622,6 +2781,35 @@ namespace PeekabooFriends
             check("한 번뿐인 날이 지나면 -1", new DDay { Name = "x", Date = new DateTime(2026, 12, 31) }.DaysLeft(new DateTime(2027, 1, 1)) == -1);
             check("매년: 지난 뒤엔 내년 그날", new DDay { Name = "x", Date = new DateTime(2000, 12, 25), Yearly = true }.DaysLeft(new DateTime(2026, 12, 26)) == 364);
 
+            // 공휴일 (2026년 대체공휴일 4번, 설날·추석, 어린이날+부처님오신날이 겹친 2025년, 추석+개천절이 겹친 2017년)
+            Func<int, int, int, bool> H = (y, m, d) => Holidays.IsHoliday(new DateTime(y, m, d));
+            check("2026 대체공휴일 3/2·5/25·8/17·10/5", H(2026, 3, 2) && H(2026, 5, 25) && H(2026, 8, 17) && H(2026, 10, 5));
+            check("2026 설날 2/16~18, 추석 9/24~26 (대체 없음)", H(2026, 2, 16) && H(2026, 2, 17) && H(2026, 2, 18) && H(2026, 9, 24) && H(2026, 9, 26) && !H(2026, 9, 28) && !H(2026, 2, 19));
+            check("2027 설날 2/6~8, 일요일 겹쳐 2/9 대체", H(2027, 2, 6) && H(2027, 2, 8) && H(2027, 2, 9) && !H(2027, 2, 10));
+            check("2027 추석 9/14~16", H(2027, 9, 14) && H(2027, 9, 15) && H(2027, 9, 16) && !H(2027, 9, 17));
+            check("2025 어린이날=부처님오신날 → 5/6 대체 하루만", H(2025, 5, 5) && H(2025, 5, 6) && !H(2025, 5, 7));
+            check("2017 추석과 개천절이 겹쳐 10/6 대체", H(2017, 10, 6));
+            check("현충일·신정은 대체 없음 (2026 6/6 토 → 6/8 평일)", H(2026, 6, 6) && !H(2026, 6, 8));
+            check("평범한 날은 공휴일 아님", !H(2026, 12, 24) && !H(2026, 12, 11) && H(2026, 12, 25));
+
+            // 매월 · 매주
+            Func<int, Shift, DDay> M = (dayOfMonth, mv) => new DDay { Name = "월급날", Date = day, Every = Repeat.Monthly, Day = dayOfMonth, Move = mv };
+            check("매월 25일·앞 평일: 2026-12-25(성탄절) → 12/24", M(25, Shift.Before).Next(new DateTime(2026, 12, 11)) == new DateTime(2026, 12, 24));
+            check("매월 25일·뒤 평일: 12/25 → 12/28(월)", M(25, Shift.After).Next(new DateTime(2026, 12, 11)) == new DateTime(2026, 12, 28));
+            check("매월 25일·그대로: 12/25", M(25, Shift.None).Next(new DateTime(2026, 12, 11)) == new DateTime(2026, 12, 25));
+            check("매월 말일·앞 평일: 2027-01-31(일) → 1/29(금)", M(0, Shift.Before).Next(new DateTime(2027, 1, 20)) == new DateTime(2027, 1, 29));
+            check("매월 31일은 2월엔 28일", M(31, Shift.None).Next(new DateTime(2027, 2, 1)) == new DateTime(2027, 2, 28));
+            check("매월 1일·앞 평일: 2027-01-01(신정) → 2026-12-31", M(1, Shift.Before).Next(new DateTime(2026, 12, 26)) == new DateTime(2026, 12, 31));
+            check("그달 그날이 지나면 다음 달", M(10, Shift.None).Next(new DateTime(2026, 12, 11)) == new DateTime(2027, 1, 10));
+            check("당겨진 날이 오늘이면 오늘", M(25, Shift.Before).DaysLeft(new DateTime(2026, 12, 24)) == 0);
+            check("매주 금요일: 목요일엔 1일, 금요일엔 0일", new DDay { Name = "x", Every = Repeat.Weekly, Weekday = DayOfWeek.Friday }.DaysLeft(new DateTime(2026, 12, 10)) == 1
+                && new DDay { Name = "x", Every = Repeat.Weekly, Weekday = DayOfWeek.Friday }.DaysLeft(new DateTime(2026, 12, 11)) == 0);
+            var fm = DDay.Parse(M(0, Shift.After).Format()); var fw = DDay.Parse(new DDay { Name = "분리수거", Date = day, Every = Repeat.Weekly, Weekday = DayOfWeek.Tuesday }.Format());
+            check("매월·매주 저장 모양 왕복", fm != null && fm.Every == Repeat.Monthly && fm.Day == 0 && fm.Move == Shift.After && fw != null && fw.Every == Repeat.Weekly && fw.Weekday == DayOfWeek.Tuesday);
+            var old = DDay.Parse("생일|2026-02-03|1");
+            check("예전 모양(매년)도 그대로 읽음", old != null && old.Every == Repeat.Yearly && old.Date == new DateTime(2026, 2, 3));
+            check("이상한 반복 값은 버림", DDay.Parse("x|2026-01-01|m|32") == null && DDay.Parse("x|2026-01-01|w|9") == null && DDay.Parse("x|2026-01-01|m|L|b").Day == 0);
+
             var c = new Settings();
             c.DDays.Add(D("생일", 3, true)); c.DDays.Add(D("파티", 0, false));
             var p = Lines.Personal(c, day, false);
@@ -2631,6 +2819,12 @@ namespace PeekabooFriends
             check("오늘 말 (받침 있음)", Lines.Personal(c, day, true).Contains("오늘은 생일이에요!"));
             c.DDays.Clear(); c.DDays.Add(D("여행", 40, false));
             check("30일보다 멀면 조용히", Lines.Personal(c, day, false).Count == 0);
+            c.DDays.Clear(); c.DDays.Add(M(12, Shift.None)); // 2026-12-02 기준 10일 뒤
+            check("매월은 7일보다 멀면 조용히", Lines.Personal(c, day, false).Count == 0);
+            c.DDays.Clear(); c.DDays.Add(M(9, Shift.None));
+            check("매월 D-7 말", Lines.Personal(c, day, false).Contains("월급날까지 D-7!"));
+            c.DDays.Clear(); c.DDays.Add(M(2, Shift.None));
+            check("매월 그날은 '축하' 대신", Lines.Personal(c, day, true).Contains("오늘은 월급날이에요!") && Lines.Personal(c, day, true).Contains("드디어 월급날이에요!"));
             c.DDays.Clear();
             c.Met = day.AddDays(-99);
             check("만난 지 100일", Lines.Personal(c, day, true).Contains("우리 만난 지 100일이에요!"));
@@ -2650,7 +2844,7 @@ namespace PeekabooFriends
                 check("쉬는 시간 간격 저장", r.Break == 60);
                 check("만난 날 저장", r.Met == day);
                 check("D-day 저장 (| 는 빼고)", r.DDays.Count == 2 && r.DDays[0].Name == "내 생일" && r.DDays[0].Yearly && r.DDays[1].Name == "여행가자" && r.DDays[1].Date == day.AddDays(9));
-                File.WriteAllText(System.IO.Path.Combine(Settings.Dir, "settings.ini"), "[PeekabooFriends]\nBreak=45\nMet=2999-01-01\nDDay=|2026-01-01|1\nDDay=a|2026-13-01|1\nDDay=b|2026-02-03|1\nDDay=c|2026-02-03\nDDay=d|2026-02-03\nDDay=e|2026-02-03\n", new UTF8Encoding(false));
+                File.WriteAllText(System.IO.Path.Combine(Settings.Dir, "settings.ini"), "[PeekabooFriends]\nBreak=45\nMet=2999-01-01\nDDay=|2026-01-01|1\nDDay=a|2026-13-01|1\nDDay=b|2026-02-03|1\nDDay=c|2026-02-03\nDDay=d|2026-02-03\nDDay=e|2026-02-03\nDDay=f|2026-02-03|m|0\nDDay=g|2026-02-03|w|5\nDDay=h|2026-02-03\n", new UTF8Encoding(false));
                 r = Settings.Load();
                 check("이상한 값은 무시", r.Break == 0 && !r.Met.HasValue && r.DDays.Count == DDay.Max && r.DDays[0].Name == "b" && !r.ReadFailed);
             }

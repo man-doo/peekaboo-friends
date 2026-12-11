@@ -85,13 +85,39 @@ namespace PeekabooFriends
 
             // 나만의 D-day
             var list = (StackPanel)N("DDayList");
-            var addRow = (Grid)N("DDayAddRow");
+            var addRow = (FrameworkElement)N("DDayAddRow");
             var nameBox = (TextBox)N("DDayName");
             var hint = (TextBlock)N("DDayHint");
             var date = (DatePicker)N("DDayDate");
-            var yearly = (CheckBox)N("DDayYearly");
             var msg = (TextBlock)N("DDayMsg");
+            var repOnce = (RadioButton)N("RepOnce"); var repYear = (RadioButton)N("RepYear"); var repMonth = (RadioButton)N("RepMonth"); var repWeek = (RadioButton)N("RepWeek");
+            var monthPanel = (FrameworkElement)N("MonthPanel"); var weekPanel = (FrameworkElement)N("WeekPanel"); var shiftPanel = (FrameworkElement)N("ShiftPanel");
+            var dayBox = (TextBox)N("DDayDay"); var lastDay = (CheckBox)N("DDayLast"); var dayBorder = (FrameworkElement)N("DayBorder");
+            var shiftBefore = (RadioButton)N("ShiftBefore"); var shiftAfter = (RadioButton)N("ShiftAfter");
+            var weekBtns = Enumerable.Range(0, 7).Select(i => (RadioButton)N("Wk" + i)).ToArray(); // 0 = 일요일 (DayOfWeek 와 같은 순서)
+            var ko = CultureInfo.GetCultureInfo("ko-KR");
             nameBox.TextChanged += delegate { hint.Visibility = nameBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; };
+            Func<Repeat> rep = () => repYear.IsChecked == true ? Repeat.Yearly : repMonth.IsChecked == true ? Repeat.Monthly : repWeek.IsChecked == true ? Repeat.Weekly : Repeat.Once;
+            Action showRep = () =>
+            {
+                var r = rep();
+                date.Visibility = r == Repeat.Once || r == Repeat.Yearly ? Visibility.Visible : Visibility.Collapsed;
+                monthPanel.Visibility = shiftPanel.Visibility = r == Repeat.Monthly ? Visibility.Visible : Visibility.Collapsed;
+                weekPanel.Visibility = r == Repeat.Weekly ? Visibility.Visible : Visibility.Collapsed;
+                msg.Text = "";
+            };
+            foreach (var rb in new[] { repOnce, repYear, repMonth, repWeek }) rb.Checked += delegate { showRep(); };
+            lastDay.Checked += delegate { dayBox.IsEnabled = false; dayBorder.Opacity = dayBox.Opacity = 0.4; };
+            lastDay.Unchecked += delegate { dayBox.IsEnabled = true; dayBorder.Opacity = dayBox.Opacity = 1; };
+            dayBox.PreviewTextInput += (s, e) => { e.Handled = !e.Text.All(char.IsDigit); };
+            Action resetAdd = () =>
+            {
+                nameBox.Text = ""; date.SelectedDate = null; repOnce.IsChecked = true;
+                dayBox.Text = "25"; lastDay.IsChecked = false; shiftBefore.IsChecked = true;
+                foreach (var b in weekBtns) b.IsChecked = false;
+            };
+            Func<DateTime, string> dayText = d => d.ToString("M월 d일", ko) + "(" + DDay.WeekName(d.DayOfWeek) + ")";
+
             Action refresh = null;
             refresh = () =>
             {
@@ -102,19 +128,26 @@ namespace PeekabooFriends
                     var row = new Grid { Margin = new Thickness(0, 0, 0, 6) };
                     row.ColumnDefinitions.Add(new ColumnDefinition());
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                    var box = new Border { CornerRadius = new CornerRadius(10), Background = Hex("#F8F6F4"), Padding = new Thickness(12, 7, 10, 7) };
+                    var box = new Border { CornerRadius = new CornerRadius(10), Background = Hex("#F8F6F4") };
                     Grid.SetColumnSpan(box, 2);
                     row.Children.Add(box);
                     int left = dd.DaysLeft(today);
-                    var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 7, 0, 7), VerticalAlignment = VerticalAlignment.Center };
-                    sp.Children.Add(new TextBlock { Text = dd.Name, FontFamily = Look.Cute, FontSize = 14.5, VerticalAlignment = VerticalAlignment.Center });
-                    sp.Children.Add(new TextBlock
+                    var next = dd.Next(today);
+                    var sp = new StackPanel { Margin = new Thickness(12, 7, 0, 7), VerticalAlignment = VerticalAlignment.Center };
+                    var top = new StackPanel { Orientation = Orientation.Horizontal };
+                    top.Children.Add(new TextBlock { Text = dd.Name, FontFamily = Look.Cute, FontSize = 14.5, VerticalAlignment = VerticalAlignment.Center });
+                    top.Children.Add(new TextBlock
                     {
-                        Text = "  " + dd.Date.ToString(dd.Yearly ? "M월 d일" : "yyyy년 M월 d일", CultureInfo.GetCultureInfo("ko-KR")) + (dd.Yearly ? " · 매년" : "") + "  ·  " + (left == 0 ? "오늘!" : left > 0 ? "D-" + left : "지났어요"),
-                        FontSize = 12.5, Foreground = Hex("#6A6372"), VerticalAlignment = VerticalAlignment.Center
+                        Text = "  " + (left == 0 ? "오늘!" : left > 0 ? "D-" + left : "지났어요"),
+                        FontSize = 12.5, Foreground = Hex(left >= 0 && left <= dd.Notice ? "#C24A5C" : "#6A6372"), VerticalAlignment = VerticalAlignment.Center
                     });
+                    sp.Children.Add(top);
+                    // 반복하는 날은 실제로 다음에 오는 날도 (주말·공휴일로 옮겨진 날 확인용)
+                    string sub = dd.Describe();
+                    if ((dd.Every == Repeat.Monthly || dd.Every == Repeat.Weekly) && next.HasValue) sub += "  ·  다음 " + dayText(next.Value);
+                    sp.Children.Add(new TextBlock { Text = sub, FontSize = 12, Foreground = Hex("#6A6372"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) });
                     row.Children.Add(sp);
-                    var del = new Button { Content = "지우기", Cursor = System.Windows.Input.Cursors.Hand, Foreground = Hex("#C24A5C"), FontSize = 12.5, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
+                    var del = new Button { Content = "지우기", Cursor = System.Windows.Input.Cursors.Hand, Foreground = Hex("#C24A5C"), FontSize = 12.5, Margin = new Thickness(8, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
                     Grid.SetColumn(del, 1);
                     var target = dd;
                     del.Click += delegate { cfg.DDays.Remove(target); apply(); msg.Text = ""; refresh(); };
@@ -128,17 +161,39 @@ namespace PeekabooFriends
             {
                 msg.Foreground = Hex("#C24A5C");
                 string name = DDay.CleanName(nameBox.Text);
-                if (name.Length == 0) { msg.Text = "이름을 적어 주세요. (예: 생일, 여행)"; return; }
-                if (!date.SelectedDate.HasValue) { msg.Text = "날짜를 골라 주세요."; return; }
+                if (name.Length == 0) { msg.Text = "이름을 적어 주세요. (예: 생일, 월급날)"; return; }
                 if (cfg.DDays.Count >= DDay.Max) { msg.Text = "D-day 는 " + DDay.Max + "개까지예요."; return; }
-                var dd = new DDay { Name = name, Date = date.SelectedDate.Value.Date, Yearly = yearly.IsChecked == true };
+                var r = rep();
+                var dd = new DDay { Name = name, Every = r, Date = DateTime.Today };
+                if (r == Repeat.Once || r == Repeat.Yearly)
+                {
+                    if (!date.SelectedDate.HasValue) { msg.Text = "날짜를 골라 주세요."; return; }
+                    dd.Date = date.SelectedDate.Value.Date;
+                }
+                else if (r == Repeat.Monthly)
+                {
+                    int n;
+                    if (lastDay.IsChecked == true) dd.Day = 0;
+                    else if (int.TryParse(dayBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out n) && n >= 1 && n <= 31) dd.Day = n;
+                    else { msg.Text = "1~31 사이의 날을 적거나 '말일'을 골라 주세요."; return; }
+                    dd.Move = shiftBefore.IsChecked == true ? Shift.Before : shiftAfter.IsChecked == true ? Shift.After : Shift.None;
+                }
+                else
+                {
+                    int i = Array.FindIndex(weekBtns, b => b.IsChecked == true);
+                    if (i < 0) { msg.Text = "요일을 골라 주세요."; return; }
+                    dd.Weekday = (DayOfWeek)i;
+                }
                 int left = dd.DaysLeft(DateTime.Today);
-                if (left < 0) { msg.Text = "지난 날짜예요. '매년'을 켜거나 다른 날을 골라 주세요."; return; }
+                if (left < 0) { msg.Text = "지난 날짜예요. '매년'을 고르거나 다른 날을 골라 주세요."; return; }
                 cfg.DDays.Add(dd);
                 apply();
-                nameBox.Text = ""; date.SelectedDate = null; yearly.IsChecked = false;
+                resetAdd();
                 msg.Foreground = Hex("#4F8A5E");
-                msg.Text = left == 0 ? "추가했어요! 오늘이네요!" : left <= 30 ? "추가했어요! 지금부터 D-" + left + " 을 알려 줄게요." : "추가했어요! " + (left - 30) + "일 뒤부터 알려 줄게요.";
+                var next = dd.Next(DateTime.Today).Value;
+                string when = left == 0 ? "오늘이네요!" : dd.Every == Repeat.Once ? "" : "다음은 " + dayText(next) + "이에요. ";
+                string from = left == 0 ? "" : left <= dd.Notice ? "지금부터 D-" + left + " 을 알려 줄게요." : dd.Every == Repeat.Weekly ? "전날부터 알려 줄게요." : dd.Notice + "일 전부터 알려 줄게요.";
+                msg.Text = "추가했어요! " + when + from;
                 refresh();
             };
             refresh();
@@ -164,10 +219,10 @@ namespace PeekabooFriends
                 };
                 w.ContentRendered += delegate { shot.Start(); };
                 w.MaxHeight = double.PositiveInfinity;
-                // 추가 줄도 채운 모습으로 (날짜 칸·매년 칩이 어떻게 보이는지)
-                ((TextBox)N("DDayName")).Text = "여행";
-                ((DatePicker)N("DDayDate")).SelectedDate = new DateTime(2027, 1, 20);
-                ((CheckBox)N("DDayYearly")).IsChecked = true;
+                // 추가 줄도 채운 모습으로 (매월: 말일 칩·주말·공휴일 옮기기가 어떻게 보이는지)
+                ((TextBox)N("DDayName")).Text = "용돈날";
+                ((RadioButton)N("RepMonth")).IsChecked = true;
+                ((CheckBox)N("DDayLast")).IsChecked = true;
             }
             w.ShowDialog();
         }
