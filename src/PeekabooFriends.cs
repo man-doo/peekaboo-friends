@@ -187,7 +187,14 @@ namespace PeekabooFriends
         {
             string p = LogPath;
             if (p == null) return;
-            try { File.AppendAllText(p, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [" + System.Diagnostics.Process.GetCurrentProcess().Id + "] " + msg + "\n", new UTF8Encoding(false)); } catch { }
+            string line = DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [" + System.Diagnostics.Process.GetCurrentProcess().Id + "] " + msg + "\n";
+            // 시험 스크립트가 기록을 읽는 순간과 겹치면 쓰기가 실패할 수 있어서 몇 번 다시 해 본다
+            for (int i = 0; i < 10; i++)
+            {
+                try { File.AppendAllText(p, line, new UTF8Encoding(false)); return; }
+                catch (IOException) { Thread.Sleep(30); }
+                catch { return; }
+            }
         }
     }
 

@@ -31,8 +31,12 @@ function Write-Summary([string]$outDir, [string]$title) {
 function Q([string]$s) { return '"' + $s + '"' }
 
 function Read-Text([string]$path) {
-    if (Test-Path $path) { return [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8) }
-    return ''
+    # 앱이 기록을 쓰는 중에도 막지 않도록 같이 쓰기를 허락하고 읽는다
+    if (-not (Test-Path $path)) { return '' }
+    try {
+        $fs = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+        try { return (New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)).ReadToEnd() } finally { $fs.Dispose() }
+    } catch { return '' }
 }
 
 # 시험용 앱 띄우기: 실제 설정 대신 $dir\data, 이미 켜진 친구들과 겹치지 않는 이름, 기록은 $dir\log.txt
